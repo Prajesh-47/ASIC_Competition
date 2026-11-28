@@ -48,7 +48,8 @@ module splice_engine #(parameter NCTX = 4) (
 
   // ------------------------------------------------------------------ State, per context
   reg [8:0]  pc      [0:NCTX-1];
-  reg [8:0]  lr      [0:NCTX-1];
+  reg [8:0]  lr      [0:NCTX-1];   // the return address RET takes
+  reg [8:0]  lr2     [0:NCTX-1];   // v2.1: the one under it, so CALL nests one deep. RET moves it up
   reg [15:0] rr      [0:4*NCTX-1];   // R0-R3 for each context
   reg [15:0] sr      [0:NCTX-1];
   reg [4:0]  bc      [0:NCTX-1];
@@ -529,6 +530,7 @@ module splice_engine #(parameter NCTX = 4) (
       for (i = 0; i < NCTX; i = i + 1) begin
         pc[i] <= 9'd0;
         lr[i] <= 0;
+        lr2[i] <= 0;
         sr[i] <= 0;
         bc[i] <= 0;
         to[i] <= 0;
@@ -691,7 +693,11 @@ module splice_engine #(parameter NCTX = 4) (
               if (is_side) side_ln[c] <= ln_p;
               if (is_mov && ins[7:5] == 3'd6) to[c] <= mov_val;
               if (is_rand || (is_mov && ins[7:5] == 3'd7)) lfsr[c] <= is_rand ? lfsr_nx : mov_val;
+              // Two return addresses, kept as a shift: CALL pushes, RET pops. RET always takes lr, which is a
+              // register, so the next-PC mux and the late path from read data are as with one level
               if (is_call) lr[c] <= pc_inc;
+              if (is_call) lr2[c] <= lr[c];
+              if (is_ret) lr[c] <= lr2[c];
               if (is_irq) irq <= 1'b1;
               if (is_trig) trig <= 1'b1;
               if (is_halt) halted[c] <= 1'b1;

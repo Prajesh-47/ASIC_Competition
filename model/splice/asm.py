@@ -353,21 +353,29 @@ def assemble(source, defines=None):
                 a.split()[0].upper() in ("NRZI", "ONES", "EQUAL", "MAN", "BMC") for a in args):
             warnings.append(f"line {number}: {line}: diff does nothing without nrzi, stuffing or man; "
                             "for a plain complementary pair use side=")
-    # CALL keeps one return address per context. A CALL between a routine's entry and its first RET
-    # overwrites it, and the outer RET then returns into the inner caller. The check is by layout, not by
-    # control flow, so it's a warning.
+    # CALL keeps two return addresses per context (v2.1), so a routine may call one more. A third level drops
+    # the outermost, and the outer RET then returns into the routine that made the second call. A routine is
+    # its words from the entry to the first RET or HALT. The check is by layout, not by control flow, so it's
+    # a warning.
     ops = {pc_: (_parse(line)[0].upper(), number, line) for pc_, _, line, number in listing}
+
+    def calls_in(target):
+        """The CALLs in the routine at target, as (address, target)."""
+        found, at = [], target
+        while at is not None and at in ops and ops[at][0] not in ("RET", "HALT"):
+            if ops[at][0] == "CALL":
+                found.append((at, labels.get(_parse(ops[at][2])[3][-1])))
+            at += 1
+        return found
+
     for pc_, (mnemonic, number, line) in ops.items():
         if mnemonic != "CALL":
             continue
-        target = labels.get(_parse(line)[3][-1])
-        at = target
-        while at is not None and at in ops and ops[at][0] not in ("RET", "HALT"):
-            if ops[at][0] == "CALL":
-                warnings.append(f"line {ops[at][1]}: {ops[at][2]}: CALL inside a routine called from line "
-                                f"{number}; calls are one level deep, so its RET would return here")
-                break
-            at += 1
+        for _, inner in calls_in(labels.get(_parse(line)[3][-1])):
+            for at, _ in calls_in(inner):
+                warnings.append(f"line {ops[at][1]}: {ops[at][2]}: a third level of CALL, under the routine "
+                                f"called from line {number}; calls are two levels deep, so that routine's RET "
+                                f"would return into itself, not to line {number}")
     warnings = list(dict.fromkeys(warnings))
     return Program(words, labels, ctx[0], listing, warnings, ctx)
 

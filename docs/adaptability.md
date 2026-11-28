@@ -153,7 +153,8 @@ four protocols each hurt:
 1. No compare or subtract against a 16-bit constant: every range check is 6 to 8 words (3 of 4). *v2.1 adds
    `CMPUI`, `CMPK` and `SUB`; see below.*
 2. Four registers: `TO` gets borrowed as a fifth (2 of 4).
-3. `CALL` is one level, and the assembler didn't say so (2 of 4). *The assembler now warns.*
+3. `CALL` is one level, and the assembler didn't say so (2 of 4). *The assembler now warns; v2.1 adds a second
+   level, see below.*
 4. Timing constants depend on how many contexts run (2 of 4).
 5. `TCAP` saturates at 1.31 ms (2 of 4).
 6. Two programs in one image clash on names (2 of 4). *The assembler now reports it.*
@@ -164,11 +165,13 @@ with a test.
 ### Since the second trial
 
 Measured on copies of the trial's firmware in `model/firmware/v21/` (the trial's own files are unchanged), run
-through the same trial tests on RTL with `SPLICE_FW=v21`.
+through the same trial tests on RTL with `SPLICE_FW=v21`. Two-level `CALL` is measured on copies of those copies,
+and of trial 1's CEC initiator, in `model/firmware/v21call2/` (`SPLICE_FW=v21call2`).
 
 | Change | Gap it closes | Measured |
 |---|---|---|
 | **`SUB d, s`**, **`CMPUI r, k9`** and **`CMPK a, k16`** (branch `exp/v21-cmpk-sub`): a subtract that sets `F` on a borrow, and unsigned compares against a constant in the instruction (one word) or in the next word (two) | No compare or subtract against a constant (gap 1) | **NEC receive** 158 to 139 words, every range check one word and one slot shorter; **DCC receive** 81 to 77; **NEC transmit** and **BiSS-C** one word each, from `SUB`. 410 words against 435 over the four. Trial 2 suite 17/17 on RTL, as on the original firmware. **Finding:** `CMPK` alone, the first design, saved only 6 words: most constants are under 256, where `ldi` already takes one word, so `ldi / cmpu` and `cmpk` were the same size and speed. The one-word `CMPUI` is what pays. **Cost** (gds 44918283875 against main's 43792479139): standard-cell area +4.0% (381,786 to 397,172 µm²); setup slack at the slow corner 1.68 ns, from 1.59; hold 0.295 ns, from 0.297; no fanout violations, from 4; DRC, LVS and antenna clean; **one max-slew violation** at the slow corner on the capture SRAM's `A_WEN` (0.634 against a 0.595 limit), the pin that failed slew in the 8x4 move, from a placement change rather than the new logic |
+| **Two-level `CALL`** (branch `explore/v21-call2`): a second return address per context, kept as a shift, so a routine may call another. `CALL` pushes, `RET` pops; `RET` still takes the top address straight from a register, so the next-PC mux, on the critical path, is unchanged. A third level drops the outermost, and the assembler warns on one (it warned on any nesting before) | `CALL` is one level (gap 3) | **NEC transmit** 95 to 91 words: the bit loop is a routine called once per 16-bit word, and `TO` no longer marks which word is going out; **DCC receive** 77 to 73: the two half-bit pairs are one `bit` routine; **CEC initiator** (trial 1) 80 to 77: each low-then-released pair is one routine. 11 words over the three, no slot cost that matters (two slots a call, against tick-timed bits). **Cost:** 36 flops (9 bits a context); gds: see the AI log |
 
 ## Next
 

@@ -193,5 +193,13 @@ run "cmpui: F compares the wrong way" $E "(is_cmpui && ui_reg < ui_k)" "(is_cmpu
 run "cmpui: doesn't set Z" $E "(is_cmpui && ui_reg == ui_k) || " ""
 run "cmpui: constant cut to 8 bits" $E "{7'd0, ins[8:0]}" "{8'd0, ins[7:0]}"
 run "cmpui: compares the wrong register" $E "rr[{c, ins[10:9]}]" "rr[{c, ins[9:8]}]"
+# v2.1: two-level CALL
+run "call2: CALL doesn't keep the outer address" $E "if (is_call) lr2[c] <= lr[c];" ""
+run "call2: RET doesn't bring the outer address back" $E "if (is_ret) lr[c] <= lr2[c];" ""
+run "call2: the outer address is the new one" $E "lr2[c] <= lr[c];" "lr2[c] <= pc_inc;"
+run "call2: contexts share the second address" $E "if (is_ret) lr[c] <= lr2[c];" "if (is_ret) lr[c] <= lr2[0];"
+run "call2: RET clears the outer address" $E "if (is_ret) lr[c] <= lr2[c];" "if (is_ret) begin lr[c] <= lr2[c]; lr2[c] <= 9'd0; end"
+run "call2: not reset" $E "        lr2[i] <= 0;
+" ""
 rm -rf sim_build results.xml
 echo done | tee -a "$OUT"

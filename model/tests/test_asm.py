@@ -176,8 +176,11 @@ def test_name_clashes_and_nested_calls_are_reported():
         else:
             raise AssertionError(bad)
     assert assemble(".equ A, 3\n.equ A, 3\nhalt").words  # the same value twice is fine
+    # v2.1: CALL is two levels deep, so one routine calling another is fine and a third level is reported
     nested = assemble("call outer\nhalt\nouter: nop\ncall inner\nret\ninner: nop\nret")
-    assert any("one level deep" in w for w in nested.warnings), nested.warnings
+    assert not nested.warnings, nested.warnings
+    third = assemble("call outer\nhalt\nouter: call mid\nret\nmid: call inner\nret\ninner: nop\nret")
+    assert any("two levels deep" in w for w in third.warnings), third.warnings
     flat = assemble("call a\ncall b\nhalt\na: nop\nret\nb: nop\nret")
     assert not flat.warnings, flat.warnings
     assert any("diff does nothing" in w for w in assemble("code diff\nhalt").warnings)

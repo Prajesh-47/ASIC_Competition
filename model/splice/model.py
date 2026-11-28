@@ -23,6 +23,8 @@ class Context:
         self.to_left = None
         self.halted = False
         self.lr = 0
+        self.lr2 = 0  # v2.1: a second return address, so CALL nests one deep. RET moves it up to lr
+        self.depth = 0  # coverage only: calls not yet returned from, which the hardware doesn't keep
         self.msb = False
         self.side_line = 15
         self.lfsr = 0xACE1
@@ -644,10 +646,14 @@ class Splice:
             c.R[f["r"]] = (c.R[f["r"]] - 1) & MASK
             if c.R[f["r"]]:
                 next_pc = f["to"]
-        elif op == "CALL":
-            c.lr, next_pc = next_pc, f["to"]
-        elif op == "RET":
-            next_pc = c.lr
+        elif op == "CALL":  # two return addresses, kept as a shift: a third CALL drops the outermost
+            c.lr, c.lr2, next_pc = next_pc, c.lr, f["to"]
+            self.cover("CALL.nested" if c.depth == 1 else "CALL.third" if c.depth >= 2 else "CALL.outer")
+            c.depth += 1
+        elif op == "RET":  # lr2 stays as it is, so a RET with nothing left returns to it again
+            next_pc, c.lr = c.lr, c.lr2
+            self.cover("RET.inner" if c.depth >= 2 else "RET.outer" if c.depth == 1 else "RET.unmatched")
+            c.depth = max(c.depth - 1, 0)
         elif op == "IRQ":
             self.irq = 1
         elif op == "TRIG":

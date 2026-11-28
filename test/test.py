@@ -600,6 +600,58 @@ quick:  delay 10
 
 
 @cocotb.test()
+async def test_nested_calls_return_to_each_caller_in_both_contexts(dut):
+    """v2.1: CALL nests one deep. Both contexts are two calls down at the same time, and each RET must go
+    to its own caller: the inner one into the routine, the outer one to the main program."""
+    await reset(dut)
+    prog = assemble("""
+        set   4, 0
+        set   6, 0
+        mode  4, eng
+        mode  6, eng
+        call  outer0
+        set   4, 1
+        halt
+outer0: call  inner0
+        set   6, 1
+        ret
+inner0: delay 100
+        ret
+other:  delay 10
+        set   5, 0
+        set   7, 0
+        mode  5, eng
+        mode  7, eng
+        call  outer1
+        set   5, 1
+        halt
+outer1: call  inner1
+        set   7, 1
+        ret
+inner1: delay 10
+        ret
+.ctx1 other
+""")
+    assert not prog.warnings, prog.warnings
+    await load_program(dut, prog.words)
+    await write_reg(dut, 0, 1)
+    await write_reg(dut, 4, prog.ctx1 >> 8)
+    await write_reg(dut, 5, prog.ctx1 & 0xFF)
+    await start(dut)
+    trace = await capture(dut, 100)
+    lines = trace[-1][0]
+    assert not (lines >> 4) & 1 and not (lines >> 6) & 1, "context 0 returned early: it took context 1's addresses"
+    assert (lines >> 7) & 1, "context 1's inner RET didn't reach its outer routine"
+    assert (lines >> 5) & 1, "context 1's outer RET didn't reach the main program"
+    trace = await capture(dut, 300)
+    lines = trace[-1][0]
+    assert (lines >> 6) & 1, "context 0's inner RET didn't reach its outer routine"
+    assert (lines >> 4) & 1, "context 0's outer RET didn't reach the main program"
+    await stop(dut)
+    await write_reg(dut, 0, 0)
+
+
+@cocotb.test()
 async def test_same_netlist_runs_other_protocols(dut):
     """No reset and no RTL change: load a different program each time, on the same running chip."""
     await reset(dut)
@@ -990,6 +1042,12 @@ def random_program(rng, length, ctx1):
             r, v = rng.randrange(4), rng.randrange(1, 256)
             words += [encode("LDI", r=r, hl=0, v=v), encode("CMPUI", a=r, v=v + rng.choice([-1, 0, 1]))]
             continue
+        if op == "CALL" and rng.random() < 0.5 and not starts & set(range(pc + 1, pc + 5)) and pc + 5 < length - 1:
+            # Random CALLs and RETs seldom pair up two deep, so the RET at depth 2 was never seen. Half the time,
+            # a call into a routine that calls another: in at pc + 2, down to pc + 4, back via pc + 3 to pc + 1
+            words += [encode("CALL", to=pc + 2), encode("JMP", c=COND["AL"], to=pc + 5), encode("CALL", to=pc + 4),
+                      encode("RET"), encode("RET")]
+            continue
         if op == "CMPK":
             # Its constant is the next word. Keep it off a start address and the closing JMP, and half the
             # time load the register first and compare it with a constant 1 below, equal or 1 above, or the
@@ -1028,6 +1086,7 @@ def state_differences(dut, model):
             "TO": (c.TO, engine.to[k]), "Z": (c.Z, engine.z[k]), "F": (c.F, engine.f[k]),
             "stall": (c.stall, engine.stall[k]), "pending": (int(c.pending), engine.pending[k]),
             "tcnt": (c.tcnt, engine.tcnt[k]), "tp": (c.tp, engine.tp[k]), "lr": (c.lr, engine.lr[k]),
+            "lr2": (c.lr2, engine.lr2[k]),
             "msb": (int(c.msb), engine.msb[k]), "lfsr": (c.lfsr, engine.lfsr[k]),
             "side": (c.side_line, engine.side_ln[k]), "tsl": (c.tsrc_line, engine.ts_line[k]),
             "tsw": (c.tsrc_want, engine.ts_want[k]), "poly": (c.poly, engine.poly[k]),
@@ -1232,6 +1291,8 @@ async def test_differential_covered_every_instruction(dut):
     bins += ["CODE.bmc", "CODE.man.rx.h1", "CODE.man.rx.h2", "CODE.bmc.rx.h1", "CODE.bmc.rx.h2", "CODE.codeerr"]
     # v2.1: each outcome of CMPK and SUB
     bins += ["CMPK.lt", "CMPK.eq", "CMPK.gt", "CMPUI.lt", "CMPUI.eq", "CMPUI.gt", "SUB.borrow", "SUB.zero", "SUB.pos"]
+    # v2.1: two-level CALL. A call inside a call, a third that drops the outermost, and RET at each depth
+    bins += ["CALL.outer", "CALL.nested", "CALL.third", "RET.inner", "RET.outer", "RET.unmatched"]
     missing = sorted(b for b in bins if b not in COVERAGE)
     dut._log.info(f"coverage: {len(bins) - len(missing)}/{len(bins)} bins, {sum(COVERAGE.values())} events")
     if GATE_LEVEL:  # far fewer runs at gate level, so this is only reported

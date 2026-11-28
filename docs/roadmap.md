@@ -82,7 +82,7 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 | No compare or subtract against a 16-bit constant: every range check is 6-8 words | 3 of 4 | **Merged** (`0dbab4a`): `SUB`, `CMPUI` (9-bit constant, one word) and `CMPK` (16-bit constant in the next word). NEC receive 158 to 139 words, +4.0% area, setup 1.68 ns | Yes |
 | Four registers; `TO` borrowed as a fifth | 2 of 4 | More registers per context, or `TO` as a named general register when no wait is timed | Yes |
 | `TCAP` saturates at 1.31 ms | 2 of 4 | A prescaler field on the capture counter | Yes |
-| `CALL` is one level | 2 of 4 | A second return address per context | Yes |
+| `CALL` is one level | 2 of 4 | **Built** (branch `explore/v21-call2`, awaiting the author): a second return address per context. NEC transmit 95 to 91 words, DCC receive 77 to 73 | Yes |
 | No shift of `SR` by n | 2 of 4 | A shift-by-n instruction | Yes |
 | Timing constants change with the number of contexts | 2 of 4 | Assembler: a built-in `NCTX` name and `delay` that divides by it | No |
 | Name clashes when two programs share an image | 2 of 4 | **Done:** errors for a second label or `.equ`; later, local names per file | No |
