@@ -9,7 +9,7 @@
 import zlib
 
 import cocotb
-from cocotb.triggers import Edge, First
+from cocotb.triggers import Edge, First, Timer
 
 from test import assemble, firmware_path, load_program, reset, start, stop, write_reg
 from test_trial2 import Host, LineLog, clear_contexts, cycles_now, pad, play, set_two, wait_cycles
@@ -233,6 +233,7 @@ class PadLog:
             if not self.changes or self.changes[-1][1] != v:
                 self.changes.append((cycles_now(), v))
             await First(Edge(self.dut.uio_out), Edge(self.dut.uio_oe))
+            await Timer(1, "ns")  # let out and oe settle: they change in the same step, in either order
 
     def close(self):
         self.task.cancel()
@@ -462,7 +463,7 @@ class DshotBench:
     def __init__(self, dut, esc):
         self.dut, self.esc, self.esc_level, self.clash = dut, esc, None, []
         self.task = cocotb.start_soon(self.watch())
-        self.players = []
+        self.players, self.changes = [], []
 
     def update(self):
         out, oe = int(self.dut.uio_out.value), int(self.dut.uio_oe.value)
@@ -487,11 +488,13 @@ class DshotBench:
             chip = (out & 1) if oe & 1 else None
             if chip != last:
                 last = chip
+                self.changes.append((cycles_now(), chip))
                 edges = self.esc.chip(cycles_now(), chip)
                 if edges:
                     self.players.append(cocotb.start_soon(self.play(edges)))
                 self.update()
             await First(Edge(self.dut.uio_out), Edge(self.dut.uio_oe))
+            await Timer(1, "ns")  # let out and oe settle: they change in the same step, in either order
 
     def close(self):
         self.task.cancel()
@@ -506,10 +509,9 @@ async def ds_session(dut, commands, esc, cycles_each=6000, **defines):
     for c in commands:
         await host.send([c])
         await wait_cycles(cycles_each)
-    await host.collect(2 * len(commands), poll=1000, limit=50)
+    words = await host.collect(2 * len(commands), poll=1000, limit=50)
     bench.close()
     await clear_contexts(dut)
-    words = host.got
     return [(words[i], words[i + 1]) for i in range(0, len(words) - 1, 2)], bench
 
 
