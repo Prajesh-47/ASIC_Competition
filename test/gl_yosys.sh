@@ -7,7 +7,7 @@
 set -euo pipefail
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-(cd ../src && yosys -q -p "read_verilog -lib RM_IHPSG13_1P_256x16_c2_bm_bist.v RM_IHPSG13_1P_512x16_c2_bm_bist.v;
+(cd ../src && yosys -q -p "read_verilog -lib RM_IHPSG13_1P_512x16_c2_bm_bist.v;
   read_verilog -I. tt_um_prajesh47_splice.v splice_fifo.v splice_engine.v splice_host.v splice_bridge.v splice_capture.v;
   synth -flatten -top tt_um_prajesh47_splice; opt_clean; write_verilog -noattr $work/netlist.v")
 # The Makefile's gate-level sources include three PDK model files. Generic gates need none of them.

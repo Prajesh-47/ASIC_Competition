@@ -52,7 +52,9 @@ The deadline is **2027-01-18**. That leaves nine weeks.
 - *Hardware match rules.* The scout measured them: 10.8-15.2K µm² for a gain that mostly came from something
   cheaper. They stay out.
 - *More contexts or more engines.* Nothing in either trial needed more than two contexts at once.
-- *Chasing clock rate.* 50 MHz stays.
+- *Chasing clock rate.* 50 MHz stays. That rules out 10 Mbit Ethernet transmit, which needs a whole number
+  of cycles per half bit: the golden model shows it exact at 60 MHz, where setup would miss by about 1.6 ns at
+  the slow corner (`lab/explore/scout-options.md`).
 
 ## Evidence: what the third trial has to fix
 
@@ -105,10 +107,13 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 ## Risks that remain
 
 1. **No silicon evidence for the SRAM on CMOS5L.** The program lives in one. If the macro fails, so does the
-   chip. Worth one measured experiment before the freeze: a small flop-based boot store (32-64 words) the
-   host can select, so the chip still runs short programs with the macro dead. It must not add delay to the
-   fetch path, or it doesn't go in.
-2. **Nothing has run on hardware.** The FPGA workflow exists but has never been run to a board. A run on any
-   iCE40UP5K board would turn "simulated" into "seen on a scope" for the write-up.
+   chip. A flop-based boot store the host could select was measured (branch `exp/boot-store`): 64 words
+   failed setup, and 32 words passed with only 0.14 ns of setup slack for +20% standard-cell area. It was
+   left out on 2026-11-28, and the risk stays.
+2. **Nothing has run on hardware.** The design doesn't fit the iCE40UP5K that Tiny Tapeout's FPGA workflow
+   targets: with the SRAM macros replaced by inferred RAM it needs 8,341 of 5,280 logic cells (157%), and even
+   two contexts would need about 120% (branch `explore/scout-options`, run 46161382738). The workflow and its
+   badge were removed on 2026-11-28. A larger FPGA (ECP5 or Gowin) would take the full design, but needs a
+   board.
 3. **Pad electricals are unknown** on CMOS5L, for every entrant.
 4. **Solo entry.** The schedule above has one week of slack, and the freeze date is what protects it.
