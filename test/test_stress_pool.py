@@ -605,23 +605,31 @@ def mb_command(rt, tr, sub, count):
     return rt << 11 | tr << 10 | sub << 5 | (count & 31)
 
 
-def mb_bc_edges(words, start, half=MB_HALF, jitter=None):
+def mb_bc_edges(words, start, half=MB_HALF, jitter=None, relative=False):
     """RXA's edges for words sent back to back by the bus controller, [(value, sync, options)]. Returns
-    (edges, the cycle of the last parity bit's mid-bit crossing)."""
+    (edges, the cycle of the last parity bit's mid-bit crossing). jitter(k) moves each edge: from its
+    ideal place on the bit grid, or with relative=True from where it should be after the previous edge
+    as sent (Holt's tutorial measures zero-crossing deviation from the previous zero crossing)."""
     levels = []
     for value, sync, *opts in words:
         levels += mb_halves(value, sync, **(opts[0] if opts else {}))
-    edges, prev = [], 0
+    edges, prev, last = [], 0, None
     for k, v in enumerate(levels):
         rxa = 1 if v > 0 else 0
         if rxa != prev:
             j = jitter(k) if jitter else 0
-            edges.append((round(start + k * half + j), rxa))
+            if relative and last is not None:
+                t = last[0] + (k - last[1]) * half + j
+            else:
+                t = start + k * half + j
+            edges.append((round(t), rxa))
+            last = (t, k)
             prev = rxa
-    end = start + len(levels) * half
+    shift = last[0] - (start + last[1] * half) if relative and last else 0  # how far the walk has gone
+    end = start + len(levels) * half + shift
     if prev:
         edges.append((round(end), 0))
-    return edges, start + (len(levels) - 1) * half
+    return edges, round(start + (len(levels) - 1) * half + shift)
 
 
 def mb_decode_rt(txa, txb, after, half=MB_HALF):
@@ -684,7 +692,7 @@ def mb_parse_host(words):
     return out
 
 
-async def mb_session(dut, messages, host_words=(), rt=5, gap=2000, jitter=None):
+async def mb_session(dut, messages, host_words=(), rt=5, gap=2000, jitter=None, relative=False):
     """Runs the RT. messages: lists of BC words; each goes out `gap` cycles after the previous message (and
     any answer) ended. Returns (host words, [(end of BC message, RT words)])."""
     prog = assemble(source("stress_1553_rt.s"), dict(RT=rt))
@@ -697,7 +705,7 @@ async def mb_session(dut, messages, host_words=(), rt=5, gap=2000, jitter=None):
     ends = []
     for words in messages:
         t = cycles_now()
-        edges, end = mb_bc_edges(words, gap, jitter=jitter)
+        edges, end = mb_bc_edges(words, gap, jitter=jitter, relative=relative)
         ends.append(t + end)
         player = cocotb.start_soon(play(dut, edges, [4], base=0xEF))
         await host.poll_for(edges[-1][0] + mb_answer_cycles(words), poll=1500)
@@ -767,5 +775,28 @@ async def test_1553_rt_errors_and_distortion(dut):
     msg = [(C(5, 0, 3, 4), "cmd")] + [(w, "data") for w in words]
     got, answers = await mb_session(dut, [msg] * 3, jitter=lambda k: rng.randint(-5, 5))
     assert mb_parse_host(got) == [(C(5, 0, 3, 4), words, 0xA004)] * 3, [hex(w) for w in got]
+
+
+@cocotb.test()
+async def test_1553_rt_zero_crossing_150ns(dut):
+    """Receivers must decode with zero crossings up to 150 ns off (Holt's tutorial, ch. 3), measured from
+    the previous crossing. Every crossing the controller sends is moved independently, uniformly, up to
+    8 cycles (160 ns) from where it belongs after the one before: four seeds of three 4-word messages, one
+    32-word message (a long walk), and one seed at 10 cycles (200 ns). Each must be answered, in 4-12 us."""
+    await reset(dut)
+    import random
+    C = mb_command
+    words = [random.Random(k).getrandbits(16) for k in range(4)]
+    msg = [(C(5, 0, 3, 4), "cmd")] + [(w, "data") for w in words]
+    big = [random.Random(100 + k).getrandbits(16) for k in range(32)]
+    runs = [(8, s, [msg] * 3) for s in range(4)] + [(8, 9, [[(C(5, 0, 9, 0), "cmd")] + [(w, "data") for w in big]]),
+                                                   (10, 4, [msg] * 3)]
+    for j, seed, msgs in runs:
+        rng = random.Random(1000 * j + seed)
+        got, answers = await mb_session(dut, msgs, jitter=lambda k: rng.randint(-j, j), relative=True)
+        want = [(m[0][0], [w for w, _ in m[1:]], 0xA000 | len(m[1:]) & 0xFF) for m in msgs]
+        assert mb_parse_host(got) == want, (j, seed, [hex(w) for w in got])
+        times = [mb_response_us(end, a) for end, a in answers]
+        assert all(4 <= t <= 12 for t in times), (j, seed, times)
 
 
