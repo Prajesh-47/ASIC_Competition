@@ -61,4 +61,17 @@ jobs:
       pages: write # to deploy to Pages
       id-token: write # to verify the deployment originates from an appropriate source
     steps:
+      # The viewer action deploys everything in gh-pages/ and never clears it first, so the playground
+      # put there beforehand is served beside the chip viewer: <site>/demo/playground/
+      - name: Checkout repo
+        uses: actions/checkout@v6
+        with:
+          path: repo
+      - name: Add the playground to the Pages site
+        run: |
+          mkdir -p gh-pages/model
+          cp -r repo/demo gh-pages/
+          cp -r repo/model/splice repo/model/firmware gh-pages/model/
+          find gh-pages -name __pycache__ -prune -exec rm -rf {} +
+          rm -rf repo
       - uses: TinyTapeout/tt-gds-action/viewer@ttihp27a

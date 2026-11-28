@@ -38,7 +38,11 @@ the way are in [`docs/adaptability.md`](docs/adaptability.md); the plan from her
 
 ## Try it in a minute
 
-Only Python is needed. This assembles a UART transmitter, runs it on the golden model (the same model the RTL
+**In the browser, nothing to install:** the [playground](https://prajesh-47.github.io/ASIC_Competition/demo/playground/)
+runs the golden model on presets such as a CAN frame or an I2C NACK forced on a live bus, or on your own
+assembly, and draws the pins. There is a [waveform gallery](demo/README.md) of the same scenarios.
+
+**Locally,** only Python is needed. This assembles a UART transmitter, runs it on the golden model (the same model the RTL
 is compared with on every pin, every cycle) and prints what the pins do:
 
 ```sh

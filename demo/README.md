@@ -119,7 +119,8 @@ under a second; DCC about 12 s; DALI (1.7 M cycles) and NEC (3.5 M) a minute or 
 
 ### Hosting it on GitHub Pages
 
-Not enabled. The page is static and every path is relative, so it would work from Pages unchanged: in the
-repository's Settings, Pages, choose "Deploy from a branch", `main`, folder `/ (root)`. It would then be at
-`https://<user>.github.io/<repo>/demo/playground/`. Pages serves the whole repository root, which the page
-needs for `model/`. No workflow is required.
+It is live at <https://prajesh-47.github.io/ASIC_Competition/demo/playground/>. The site's root is Tiny
+Tapeout's chip viewer, which the `viewer` job in `.github/workflows/gds.yaml` deploys after every gds run.
+That job first copies `demo/`, `model/splice/` and `model/firmware/` into the folder the viewer action
+publishes, so the playground goes up with it, at the same paths as in the repository. Every path in the
+page is relative, so it also runs from a local checkout as above.
