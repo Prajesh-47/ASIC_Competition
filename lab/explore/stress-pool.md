@@ -10,9 +10,13 @@ ranks them by how hard they look for SPLICE, and does the hardest first.
 **Answer: the three hardest work, at their required rates, on RTL.** USB Power Delivery (BMC + 4b5b +
 CRC-32, both directions, and both at once in all four contexts), bidirectional DShot (master, with GCR
 telemetry; DShot150 to DShot1200 tested, 2400 on the model) and a MIL-STD-1553B remote terminal (both
-transfer directions, 4-12 us response). Nothing needed an RTL or ISA change. One measured shortfall: the 1553
-receiver tolerates 100 ns of edge distortion, short of the 150 ns I remember the standard asking of
-receivers (not re-read). The other five candidates were not attempted.
+transfer directions, 4-12 us response, and +-200 ns zero-crossing deviation against the +-150 ns receivers
+must take). Nothing needed an RTL or ISA change. The other five candidates were not attempted.
+
+*Follow-up, branch `explore/stress-1553-tol`:* the first version of this report called 1553's edge
+tolerance a shortfall (+-100 ns). That was measured with every edge moved from its place on an ideal grid.
+Holt's tutorial measures deviation from the *previous* zero crossing; against that, the RT with clock
+recovery on holds +-10 cycles (200 ns). Details under the 1553 section.
 
 This is designer-chosen evidence, the weaker kind by `docs/adaptability.md`'s rules: the pool is mine, and
 I picked the order. The sealed trial 3 picks were not touched.
@@ -32,7 +36,7 @@ I picked the order. The sealed trial 3 picks were not touched.
 
 ## Results
 
-All on RTL (`test/test_stress_pool.py`, 10 tests, all passing; run with
+All on RTL (`test/test_stress_pool.py`, 11 tests, all passing; run with
 `cd test && make COCOTB_TEST_MODULES=test_stress_pool`, about 5 minutes). "Words" is program words out of
 512, with table words in brackets. Every result was first iterated on the golden model.
 
@@ -42,7 +46,7 @@ All on RTL (`test/test_stress_pool.py`, 10 tests, all passing; run with
 | USB PD receive | **Yes** | 250-357 kbit/s on the model, 270 and 330 kbit/s with +-5-cycle jitter on RTL | 265 (101) | 2 | 3 | ~50 min, including reading the ISA; worked on the first model run |
 | USB PD both at once | **Yes** | as above | 433 | 4 | 1 | |
 | Bidirectional DShot master | **Yes** | DShot600 at the required rate; DShot300 and 1200 on RTL, 150 and 2400 on the model; reply clock +-10% and 4/3 instead of 5/4 | 147 (32) | 1 | 3 | ~20 min, first model run |
-| MIL-STD-1553B remote terminal | **Yes**, with one shortfall | 1 Mbit/s; response 7.6-7.8 us (4-12 allowed); edge distortion +-100 ns (see below) | 143 | 1 | 2 | ~35 min |
+| MIL-STD-1553B remote terminal | **Yes** | 1 Mbit/s; response 7.6-7.8 us (4-12 allowed); zero-crossing deviation +-200 ns from the previous crossing (+-150 required), +-100 ns from an ideal grid (see below) | 143 | 1 | 3 | ~35 min |
 
 ### USB Power Delivery (candidate #10): the one that needed a plan
 
@@ -110,8 +114,8 @@ is 14 cycles, so the reply bit can go down to about 15 cycles.
 tick and `TCAP.t` reads how long the line held. No valid bit holds a level longer than a bit time (50
 cycles); a sync half holds 75 (100 when it joins a half bit of the same level). The edge that ends such a
 run is the middle of a sync, and its direction tells command/status (falling) from data (rising). From
-there the timer is set to a half bit, phased 75+12 cycles on, and `code man thomas` decodes Manchester
-with F on any invalid bit; parity is a one-bit CRC as in trial 2's ARINC. The answer (status, then data
+there the timer is set to a half bit, phased 75+12 cycles on, and `code man thomas, sync` decodes
+Manchester with F on any invalid bit, re-phasing the timer at every edge; parity is a one-bit CRC as in trial 2's ARINC. The answer (status, then data
 words pulled from the host for a transmit command) is sent with `code man thomas, diff` driving TXA and
 TXB as a pair; the invalid-Manchester syncs are six `set.t ... side=` instructions.
 
@@ -121,13 +125,35 @@ syncs and parity, words with no gap, and the response 4-12 us after the controll
 (measured 7.6-7.8 us). Tested: receive with 3 and with 32 words (count 0), transmit with 2, another RT's
 message ignored, a parity error and a cut-short message (no answer, the host told why).
 
-**Shortfall: edge distortion.** Every bus edge moved up to +-5 cycles (100 ns) independently passes on RTL;
-+-6 fails 3 runs in 6 on the model, +-7 all. The standard asks receivers to accept, as I remember it
-(not re-read), +-150 ns zero-crossing distortion. The cause is structural: one sample per half bit, 25
-cycles wide, placed from a single (jittered) edge. With the coder's clock recovery on, the limit is the
-same or slightly worse, since `sync` snaps the phase to every edge and so follows the jitter; without it
-the anchor is one edge per word, which is fine because 1553's clock holds 0.1%. A sampler that averages
-the phase (move it a cycle toward each edge instead of jumping to it) would reach about +-12 cycles.
+**Zero-crossing deviation (follow-up on `explore/stress-1553-tol`).** Holt's MIL-STD-1553 tutorial
+(chapter 3) and US patent 6212224 give +-150 ns as what a receiver must decode. Holt measures a crossing's
+deviation from the previous zero crossing, at the 500, 1000, 1500 or 2000 ns intervals; neither source
+quotes the standard's clause, and I couldn't read the standard. There are two ways to model it, and
+they give very different answers:
+
+| Each crossing moved, uniformly and independently, up to J cycles... | Clock recovery (`sync`) | Clean up to | Fails |
+|---|---|---|---|
+| **from where it belongs after the previous crossing** (Holt's definition; the timing walks) | on (the firmware now) | **+-10 cycles, 200 ns**: 0 of 120 messages failed at 8, 9 and 10 on the model; RTL test at 8 (4 seeds and a 32-word message) and 10 | +-11: 13 of 60; +-12: all |
+| same | off | nothing: the walk leaves the sampler behind | |
+| **from its place on an ideal grid** (what the first report tested) | on | +-5 cycles, 100 ns: 0 of 60 | +-6: 33 of 60 |
+| same | off, anchored on the average of the sync's two edges | +-6 cycles, 120 ns | +-7: 10 of 30, +-8: 28 of 30 |
+
+So against the requirement as Holt defines it, **the RT meets +-150 ns with a margin of 50 ns**, and the
+change from the first report is only turning clock recovery back on (`code man thomas, sync`) in the
+same 143 words. Under Holt's definition, `sync` re-phasing at every edge is exactly right: the next
+crossing is within +-J of 25 or 50 cycles after the last one, and the sample sits 12 cycles after it.
+
+The grid model is harsher, and firmware doesn't reach +-8 there. Every causal scheme I tried fails, the
+reason being acquisition: the first samples of a word can only be placed from the sync's middle edge
+(and its start edge, when there is one), each up to +-8 off, and with edges also up to +-8 into a 25-cycle
+half bit a sample needs its phase right to +-4.5. I simulated a firmware PLL that probes 7-9 times around
+each mid-bit edge and averages the phase with a falling gain: 0.3-2% of words still failed at +-8. I
+also simulated four silicon clock-recovery options (snap, move half or a quarter of the way, move 1 or 2
+cycles toward each edge), and none got below 14% at +-8. The approach that would work is a non-causal
+decoder that intersects every edge's +-8 window to find the grid before deciding any bits. That needs
+about 15 instructions per edge at edges as close as 9 cycles, which is out of reach for one context and
+for a 2-context split, since the 4-word link can't absorb a 32-word burst. **No small silicon change
+fixes the grid model either.** I don't think the requirement means it, given Holt's wording.
 
 **Not done:** mode codes, broadcast, the status word's message-error bit, RT-to-RT, two buses. A new
 command arriving in the middle of a receive message is reported as a short message, and is itself lost.
@@ -161,15 +187,15 @@ None needed an RTL change.
 | 1 | **Four registers** (again; trial 2's #2) | 3 | PD needed a second context on each side mainly for registers. TO held a packing accumulator (PD RX), a word counter (PD TX), a GCR error flag (DShot). **BC is used as a constant** for masks (`bci 15 / and r, bc`, `bci 7`, `bci 31`; 7 places) because AND/XOR take no immediate, which only works where nothing shifts in between | Silicon, not cheap: an AND-immediate (or 2 more registers). Not for this freeze |
 | 2 | **No shift by n** (trial 2's #6) | 3 | `shr`/`shl` repeated 4 times for every nibble: PD RX packing, PD TX's CRC nibbles, the ordered-set vote fields (3 at a time); DShot's check fold is 12 SHRs and its GCR accumulate 4 SHLs per group. About 40 shift words in all | Assembler-only: `shr r0, 4` expanding to 4 words, for readability. Silicon: a count field |
 | 3 | **CRC is 16 bits** | 1 | CRC-32 (PD) is about 10 instructions a bit and relies on the coincidence that 0x8320 has bit 15 set, so the feedback shows up in r0's top bit. Ethernet, PD, SATA, many file formats use CRC-32 | Silicon: a "chain" form of `CRC` that steps a second register with the feedback of the last step would make it 2 instructions a bit. Worth a look for a later chip, not the freeze |
-| 4 | **Clock recovery snaps to each edge** | 1 | 1553 receive holds +-100 ns of edge distortion, short of the (remembered) +-150 ns; `sync` doesn't help because it follows the jitter | Silicon: a nudge mode (one cycle toward each edge). Not cheap at freeze. Document the limit |
+| 4 | **Clock recovery snaps to each edge** | 0 (was 1) | First read as a 1553 shortfall. With deviation measured from the previous crossing (Holt), snapping is the right behaviour and the RT holds +-200 ns. Only against an ideal grid does it fall short (+-100 ns), and no simulated silicon variant (partial or stepped re-phase) fixes that | None needed |
 | 5 | **The host FIFO has no frame tag** | 2 | PD RX sends one payload byte per 16-bit word so status words can be told apart; the 1553 RT pads failed messages with zeros so the host can count by the command's word count | Firmware convention (documented in each file). A tag bit is silicon |
 | 6 | **PUSH to a full link doesn't block, and doesn't clear F** | 1 | PD TX's retry loop is `cmpu r2, 0` (to clear F) / `push` / `jmp f` in two places | Silicon: a blocking PUSHW, the counterpart of PULLW. Small, but new |
 | 7 | **No local labels or scopes** (trial 2's #12) | 1 | The 4-context PD image needed a test-side `namespaced()` that renames every label and `.equ` of the second file. The assembler's new duplicate checks made the failures clear, at least | Assembler-only: a per-file or `.scope` prefix |
 | 8 | **ADD's immediate is 8 bits** | 1 | Table bases above 255 need `ldi r2, T / add r3, r2`; caught only when an image was combined | Assembler-only: say "use a register for addresses above 255" in the error |
 | 9 | **One level of CALL** (trial 2's #3) | 2 | 1553's `status` jumps into `sword` instead of calling it; PD TX's `co4` routine can't call `lpush`, so it carries its own copy of the push loop | The assembler's warning now catches it, which it did |
 
-**Did any of this block a protocol?** No. Ranks 1-3 cost words and contexts; rank 4 is the only one that
-costs a requirement, and it's a precision limit at 1 Mbit/s with 20 ns sampling, not a missing feature.
+**Did any of this block a protocol?** No. Ranks 1-3 cost words and contexts. None of them costs a
+requirement; rank 4 looked as if it did until the tolerance was measured the way Holt defines it.
 
 **What v2/v2.1 features carried this trial:** `CODE bmc` with `sync` (PD both ways), `CODE nrzi, sync`
 (DShot's GCR reply, at any ESC clock), `CODE man thomas` and `diff` (1553), `TCAP` with `TSRC both` (1553
