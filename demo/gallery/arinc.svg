@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="184" viewBox="0 0 960 184" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="184" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">ARINC 429 at 100 kbit/s: trial2_arinc_tx.s sends label 206 with odd parity (blind trial 2)</text>
+<line x1="118" y1="26" x2="118" y2="150" stroke="#d8dee4"/>
+<line x1="243.5" y1="26" x2="243.5" y2="150" stroke="#d8dee4"/>
+<line x1="369.1" y1="26" x2="369.1" y2="150" stroke="#d8dee4"/>
+<line x1="494.6" y1="26" x2="494.6" y2="150" stroke="#d8dee4"/>
+<line x1="620.1" y1="26" x2="620.1" y2="150" stroke="#d8dee4"/>
+<line x1="745.7" y1="26" x2="745.7" y2="150" stroke="#d8dee4"/>
+<line x1="871.2" y1="26" x2="871.2" y2="150" stroke="#d8dee4"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">HI in</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 0</text>
+<path d="M118 30H118.2V46H131.1V30H143.6V46H256.6V30H269.1V46H281.7V30H294.2V46H382.1V30H394.7V46H407.2V30H419.8V46H532.8V30H545.3V46H557.9V30H570.4V46H583V30H595.5V46H633.2V30H645.7V46H708.5V30H721.1V46H758.7V30H771.3V46H808.9V30H821.5V46H859.1V30H871.7V46H884.3V30H896.8V46H909.4V30H921.9V46H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">LO in</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 1</text>
+<path d="M118 60H118.3V76H156.2V60H168.7V76H181.3V60H193.8V76H206.4V60H218.9V76H231.5V60H244V76H306.8V60H319.4V76H331.9V60H344.5V76H357V60H369.6V76H432.3V60H444.9V76H457.4V60H470V76H482.5V60H495.1V76H507.7V60H520.2V76H608.1V60H620.6V76H658.3V60H670.8V76H683.4V60H696V76H733.6V60H746.2V76H783.8V60H796.4V76H834V60H846.6V76H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">bus</text>
+<text x="110" y="115" text-anchor="end" font-size="10" fill="#59636e">HI / NULL / LO</text>
+<path d="M118 102H118M118.3 102H131.1V90H143.6V102H156.2V114H168.7V102H181.3V114H193.8V102H206.4V114H218.9V102H231.5V114H244V102H256.6V90H269.1V102H281.7V90H294.2V102H306.8V114H319.4V102H331.9V114H344.5V102H357V114H369.6V102H382.1V90H394.7V102H407.2V90H419.8V102H432.3V114H444.9V102H457.4V114H470V102H482.5V114H495.1V102H507.7V114H520.2V102H532.8V90H545.3V102H557.9V90H570.4V102H583V90H595.5V102H608.1V114H620.6V102H633.2V90H645.7V102H658.3V114H670.8V102H683.4V114H696V102H708.5V90H721.1V102H733.6V114H746.2V102H758.7V90H771.3V102H783.8V114H796.4V102H808.9V90H821.5V102H834V114H846.6V102H859.1V90H871.7V102H884.3V90H896.8V102H909.4V90H921.9V102H942" fill="none" stroke="#24292f" stroke-width="1.5"/>
+<rect x="118" y="90" width="1" height="24" fill="#24292f" fill-opacity="0.35"/>
+<text x="110" y="141" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="131.1" y="130" width="200.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="231.5" y="142" text-anchor="middle" font-size="11">label 206</text>
+<rect x="331.9" y="130" width="50.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="357" y="142" text-anchor="middle" font-size="11">SDI</text>
+<rect x="382.1" y="130" width="477" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="620.6" y="142" text-anchor="middle" font-size="11">data 0x2A5C3</text>
+<rect x="859.1" y="130" width="50.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="884.3" y="142" text-anchor="middle" font-size="11">SSM 3</text>
+<rect x="909.4" y="130" width="25.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="921.9" y="142" text-anchor="middle" font-size="11">P</text>
+<line x1="118" y1="154" x2="942" y2="154" stroke="#8c959f"/>
+<line x1="118" y1="154" x2="118" y2="158" stroke="#8c959f"/>
+<text x="118" y="169" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="243.5" y1="154" x2="243.5" y2="158" stroke="#8c959f"/>
+<text x="243.5" y="169" text-anchor="middle" font-size="10" fill="#59636e">50</text>
+<line x1="369.1" y1="154" x2="369.1" y2="158" stroke="#8c959f"/>
+<text x="369.1" y="169" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<line x1="494.6" y1="154" x2="494.6" y2="158" stroke="#8c959f"/>
+<text x="494.6" y="169" text-anchor="middle" font-size="10" fill="#59636e">150</text>
+<line x1="620.1" y1="154" x2="620.1" y2="158" stroke="#8c959f"/>
+<text x="620.1" y="169" text-anchor="middle" font-size="10" fill="#59636e">200</text>
+<line x1="745.7" y1="154" x2="745.7" y2="158" stroke="#8c959f"/>
+<text x="745.7" y="169" text-anchor="middle" font-size="10" fill="#59636e">250</text>
+<line x1="871.2" y1="154" x2="871.2" y2="158" stroke="#8c959f"/>
+<text x="871.2" y="169" text-anchor="middle" font-size="10" fill="#59636e">300</text>
+<text x="110" y="169" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

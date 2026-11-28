@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="128" viewBox="0 0 960 128" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="128" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">CAN 2.0A at 500 kbit/s: can_tx.s sends ID 0x123, 1 byte, its own CRC-15 and stuffing; a receiver model ACKs</text>
+<line x1="118" y1="26" x2="118" y2="82" stroke="#d8dee4"/>
+<line x1="282.6" y1="26" x2="282.6" y2="82" stroke="#d8dee4"/>
+<line x1="447.2" y1="26" x2="447.2" y2="82" stroke="#d8dee4"/>
+<line x1="611.8" y1="26" x2="611.8" y2="82" stroke="#d8dee4"/>
+<line x1="776.4" y1="26" x2="776.4" y2="82" stroke="#d8dee4"/>
+<line x1="941" y1="26" x2="941" y2="82" stroke="#d8dee4"/>
+<rect x="415.1" y="27" width="16.5" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="760.8" y="27" width="16.5" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="876" y="27" width="16.5" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">CAN</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 4, bus level</text>
+<path d="M118 30H135.3V46H184.7V30H201.1V46H234V30H250.5V46H299.9V30H332.8V46H415.1V30H431.6V46H448V30H480.9V46H497.4V30H513.9V46H546.8V30H563.2V46H579.7V30H596.2V46H662V30H678.5V46H760.8V30H777.2V46H793.7V30H826.6V46H859.5V30H876.2V46H892.6V30H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="135.3" y="62" width="16.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="151.7" y="62" width="181.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="242.3" y="74" text-anchor="middle" font-size="11">ID 0x123</text>
+<rect x="332.8" y="62" width="131.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="398.6" y="74" text-anchor="middle" font-size="11">DLC 1</text>
+<rect x="464.5" y="62" width="131.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="530.3" y="74" text-anchor="middle" font-size="11">0xA5</text>
+<rect x="596.2" y="62" width="263.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="727.9" y="74" text-anchor="middle" font-size="11">CRC 0x040C</text>
+<rect x="859.5" y="62" width="16.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="876" y="62" width="16.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="908.9" y="62" width="33.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="925.5" y="74" text-anchor="middle" font-size="11">EOF</text>
+<text x="415.1" y="94" text-anchor="start" font-size="11" font-weight="600" fill="#7d4e00">stuff bits</text>
+<text x="892.5" y="94" text-anchor="end" font-size="11" font-weight="600" fill="#7d4e00">ACK from the receiver</text>
+<line x1="118" y1="98" x2="942" y2="98" stroke="#8c959f"/>
+<line x1="118" y1="98" x2="118" y2="102" stroke="#8c959f"/>
+<text x="118" y="113" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="282.6" y1="98" x2="282.6" y2="102" stroke="#8c959f"/>
+<text x="282.6" y="113" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="447.2" y1="98" x2="447.2" y2="102" stroke="#8c959f"/>
+<text x="447.2" y="113" text-anchor="middle" font-size="10" fill="#59636e">40</text>
+<line x1="611.8" y1="98" x2="611.8" y2="102" stroke="#8c959f"/>
+<text x="611.8" y="113" text-anchor="middle" font-size="10" fill="#59636e">60</text>
+<line x1="776.4" y1="98" x2="776.4" y2="102" stroke="#8c959f"/>
+<text x="776.4" y="113" text-anchor="middle" font-size="10" fill="#59636e">80</text>
+<line x1="941" y1="98" x2="941" y2="102" stroke="#8c959f"/>
+<text x="941" y="113" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<text x="110" y="113" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

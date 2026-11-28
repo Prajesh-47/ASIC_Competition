@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPLICE Playground</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>SPLICE playground</h1>
+  <p>Assemble a SPLICE program and run it on the golden model, the same Python model the RTL is compared
+    with on every pin, every cycle. It runs in your browser through Pyodide. Nothing is sent anywhere.</p>
+</header>
+<main>
+  <section class="controls">
+    <label>Preset
+      <select id="preset"></select>
+    </label>
+    <label>Cycles (20 ns each)
+      <input id="cycles" type="number" min="1" max="5000000" step="1" value="10000">
+    </label>
+    <div id="custom-fields" hidden>
+      <label>Host words (pushed in order)
+        <input id="host" type="text" placeholder="0x55 0xA3" spellcheck="false">
+      </label>
+      <label>Contexts (0: from .ctx lines)
+        <input id="contexts" type="number" min="0" max="4" value="0">
+      </label>
+    </div>
+    <div class="buttons">
+      <button id="assemble" type="button">Assemble</button>
+      <button id="run" type="button" class="primary">Run</button>
+    </div>
+    <p id="status" class="status" role="status">starting...</p>
+  </section>
+  <p id="about" class="about"></p>
+  <section class="editor">
+    <textarea id="source" spellcheck="false" aria-label="Assembly source"></textarea>
+    <ul id="messages" class="messages"></ul>
+    <details>
+      <summary>Listing (address, word, source)</summary>
+      <pre id="listing"></pre>
+    </details>
+  </section>
+  <section class="output">
+    <div id="wave" class="wave"></div>
+    <div class="row">
+      <button id="download" type="button" hidden>Download SVG</button>
+    </div>
+    <div id="checks-wrap" hidden>
+      <h2>Decoder checks</h2>
+      <ul id="checks" class="messages"></ul>
+    </div>
+    <pre id="log"></pre>
+  </section>
+</main>
+<footer>
+  <p>Ctrl+Enter runs. Electricals are ideal: lines are wired-AND with pull-ups, edges are instant, and the
+    host is instant. <span id="versions"></span>. Source: <code>demo/</code> and <code>model/</code> in the
+    repository.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

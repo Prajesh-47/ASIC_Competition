@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="146" viewBox="0 0 960 146" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="146" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">I2C at 100 kHz: i2c_master.s writes 0x42 to address 0x50; the target model ACKs (shaded)</text>
+<line x1="118" y1="26" x2="118" y2="112" stroke="#d8dee4"/>
+<line x1="325.4" y1="26" x2="325.4" y2="112" stroke="#d8dee4"/>
+<line x1="532.9" y1="26" x2="532.9" y2="112" stroke="#d8dee4"/>
+<line x1="740.3" y1="26" x2="740.3" y2="112" stroke="#d8dee4"/>
+<rect x="471.1" y="57" width="41.5" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="844.5" y="57" width="41.5" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">SCL</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 30H139.2V46H160V30H180.7V46H201.5V30H222.2V46H243V30H263.7V46H284.4V30H305.2V46H325.9V30H346.7V46H367.4V30H388.2V46H408.9V30H429.6V46H450.4V30H471.1V46H491.9V30H512.6V46H533.4V30H554.1V46H574.8V30H595.6V46H616.3V30H637.1V46H657.8V30H678.6V46H699.3V30H720V46H740.8V30H761.5V46H782.3V30H803V46H823.8V30H844.5V46H865.3V30H886V46H906.7V30H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">SDA</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 5</text>
+<path d="M118 60H128.9V76H149.6V60H191.1V76H232.6V60H274.1V76H512.7V60H523V76H564.5V60H606V76H771.9V60H813.4V76H886.1V60H896.4V76H917.1V60H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="128.9" y="92" width="10.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="139.2" y="92" width="331.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="305.2" y="104" text-anchor="middle" font-size="11">0xA0</text>
+<rect x="471.1" y="92" width="41.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="491.9" y="104" text-anchor="middle" font-size="11">A</text>
+<rect x="512.6" y="92" width="331.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="678.6" y="104" text-anchor="middle" font-size="11">0x42</text>
+<rect x="844.5" y="92" width="41.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="865.3" y="104" text-anchor="middle" font-size="11">A</text>
+<rect x="906.7" y="92" width="10.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<line x1="118" y1="116" x2="942" y2="116" stroke="#8c959f"/>
+<line x1="118" y1="116" x2="118" y2="120" stroke="#8c959f"/>
+<text x="118" y="131" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="325.4" y1="116" x2="325.4" y2="120" stroke="#8c959f"/>
+<text x="325.4" y="131" text-anchor="middle" font-size="10" fill="#59636e">50</text>
+<line x1="532.9" y1="116" x2="532.9" y2="120" stroke="#8c959f"/>
+<text x="532.9" y="131" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<line x1="740.3" y1="116" x2="740.3" y2="120" stroke="#8c959f"/>
+<text x="740.3" y="131" text-anchor="middle" font-size="10" fill="#59636e">150</text>
+<text x="110" y="131" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>
