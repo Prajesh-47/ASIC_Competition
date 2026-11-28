@@ -571,3 +571,201 @@ async def test_dshot_reply_errors(dut):
     assert not esc.errors and not bench.clash, (esc.errors, bench.clash)
     assert [s for s, _ in got] == [0xC000, 0xE002, 0xE001, 0xA000], got
     assert got[3][1] == ds_reply16(0x055), got
+
+
+# ------------------------------------------------------------------ MIL-STD-1553B
+# From RF Cafe's MIL-STD-1553 summary (read for this trial): 1 Mbit/s +-0.1%, Manchester II with a 1 sent
+# as a positive pulse then a negative one; a word is 20 bit times: a 3-bit-time sync, 16 bits MSB first,
+# a parity bit; command and status words share one sync and data words have the opposite polarity; a
+# command is RT address (5), T/R (1), subaddress (5), word count (5); a status is the RT address then 11
+# status bits; up to 32 data words; the RT answers 4-12 us after the controller's last word.
+# From memory of the standard (not re-read): the command/status sync is positive for 1.5 bit times then
+# negative for 1.5, parity is odd, a word count of 0 means 32, T/R = 1 means the RT transmits, data words
+# follow a command or status with no gap, response time is measured from the mid-bit crossing of the last
+# parity bit to the mid-sync crossing of the status word, and an RT doesn't answer a message with an error.
+# The bus is seen through a transceiver's logic pins: RXA high while the bus is positive (line 4 here), and
+# TXA/TXB (lines 0, 1) driving it positive or negative, both low to leave it idle.
+MB_HALF = 25  # cycles a half bit
+
+
+def mb_parity(v):
+    return 1 - bin(v).count("1") % 2  # odd parity over the 16 bits and itself
+
+
+def mb_halves(value, sync, parity_flip=0):
+    """A word's 40 half-bit bus levels, +1 or -1."""
+    out = [1, 1, 1, -1, -1, -1] if sync == "cmd" else [-1, -1, -1, 1, 1, 1]
+    bits = [(value >> (15 - k)) & 1 for k in range(16)] + [mb_parity(value) ^ parity_flip]
+    for b in bits:
+        out += [1, -1] if b else [-1, 1]
+    return out
+
+
+def mb_command(rt, tr, sub, count):
+    return rt << 11 | tr << 10 | sub << 5 | (count & 31)
+
+
+def mb_bc_edges(words, start, half=MB_HALF, jitter=None):
+    """RXA's edges for words sent back to back by the bus controller, [(value, sync, options)]. Returns
+    (edges, the cycle of the last parity bit's mid-bit crossing)."""
+    levels = []
+    for value, sync, *opts in words:
+        levels += mb_halves(value, sync, **(opts[0] if opts else {}))
+    edges, prev = [], 0
+    for k, v in enumerate(levels):
+        rxa = 1 if v > 0 else 0
+        if rxa != prev:
+            j = jitter(k) if jitter else 0
+            edges.append((round(start + k * half + j), rxa))
+            prev = rxa
+    end = start + len(levels) * half
+    if prev:
+        edges.append((round(end), 0))
+    return edges, start + (len(levels) - 1) * half
+
+
+def mb_decode_rt(txa, txb, after, half=MB_HALF):
+    """The words an RT drove after cycle `after`, from TXA and TXB's pad records [(cycle, level or None)]:
+    [(start cycle, sync kind, value, parity ok)]. Checks TXA and TXB are never both high, every half bit
+    holds its level from 3 cycles in to 3 before its end, and words follow each other with no gap."""
+    def level(changes, t):
+        v = 0
+        for when, lv in changes:
+            if when > t:
+                break
+            v = lv or 0
+        return v
+
+    def bus(t):
+        a, b = level(txa, t), level(txb, t)
+        assert not (a and b), f"TXA and TXB both high at {t}"
+        return a - b
+
+    times = sorted({t for t, _ in txa + txb if t > after})
+    if not times:
+        return []
+    t0 = next((t for t in times if bus(t) != 0), None)
+    words = []
+    while t0 is not None and bus(t0 + 3) != 0:
+        h = []
+        for k in range(40):
+            a, b = bus(t0 + k * half + 3), bus(t0 + (k + 1) * half - 3)
+            assert a == b != 0, f"half bit {k} of the word at {t0}: {a} then {b}"
+            h.append(a)
+        sync = {(1, 1, 1, -1, -1, -1): "cmd", (-1, -1, -1, 1, 1, 1): "data"}.get(tuple(h[:6]))
+        assert sync, f"sync {h[:6]} at {t0}"
+        bits = []
+        for k in range(17):
+            pair = h[6 + 2 * k: 8 + 2 * k]
+            assert pair in ([1, -1], [-1, 1]), f"bit {k} {pair} at {t0}"
+            bits.append(int(pair == [1, -1]))
+        value = sum(b << (15 - k) for k, b in enumerate(bits[:16]))
+        words.append((t0, sync, value, bits[16] == mb_parity(value)))
+        t0 += 40 * half
+    assert t0 is None or bus(t0 + 3) == 0
+    return words
+
+
+def mb_answer_cycles(words):
+    """Long enough for any answer: 12 us, then a status and, for a transmit command, its data words."""
+    cmd = words[0][0]
+    n = ((cmd & 31) or 32) if cmd >> 10 & 1 else 0
+    return 600 + (n + 1) * 40 * MB_HALF + 200
+
+
+def mb_parse_host(words):
+    """The RT's host words: [(command, data words, status)], using the command's count."""
+    out, k = [], 0
+    while k < len(words):
+        cmd = words[k]
+        n = 0 if cmd >> 10 & 1 else (cmd & 31) or 32
+        out.append((cmd, words[k + 1:k + 1 + n], words[k + 1 + n] if k + 1 + n < len(words) else None))
+        k += n + 2
+    return out
+
+
+async def mb_session(dut, messages, host_words=(), rt=5, gap=2000, jitter=None):
+    """Runs the RT. messages: lists of BC words; each goes out `gap` cycles after the previous message (and
+    any answer) ended. Returns (host words, [(end of BC message, RT words)])."""
+    prog = assemble(source("stress_1553_rt.s"), dict(RT=rt))
+    await run_image(dut, prog)
+    dut.uio_in.value = 0xEF  # RXA low: the bus idle
+    txa, txb = PadLog(dut, 0), PadLog(dut, 1)
+    host = Host(dut)
+    await host.exchange()
+    await host.send(list(host_words))
+    ends = []
+    for words in messages:
+        t = cycles_now()
+        edges, end = mb_bc_edges(words, gap, jitter=jitter)
+        ends.append(t + end)
+        player = cocotb.start_soon(play(dut, edges, [4], base=0xEF))
+        await host.poll_for(edges[-1][0] + mb_answer_cycles(words), poll=1500)
+        await player
+    await host.poll_for(3000, poll=1000)
+    await host.exchange()
+    txa.close()
+    txb.close()
+    await clear_contexts(dut)
+    answers = []
+    for k, end in enumerate(ends):
+        nxt = ends[k + 1] if k + 1 < len(ends) else 10**12
+        a = [c for c in txa.changes if c[0] < nxt - 1000]
+        b = [c for c in txb.changes if c[0] < nxt - 1000]
+        answers.append((end, mb_decode_rt(a, b, end)))
+    return host.got, answers
+
+
+def mb_response_us(end, words):
+    """Response time: from the last parity bit's mid-bit crossing to the status word's mid-sync crossing."""
+    return (words[0][0] + 3 * MB_HALF - end) / 50
+
+
+@cocotb.test()
+async def test_1553_rt_receive_and_transmit(dut):
+    """RT 5: a receive command with 3 data words, a transmit command for 2 words (taken from the host), a
+    message for RT 7 (ignored), and a 32-word receive (count 0). The RT's status words are decoded from its
+    TXA/TXB pins and must start 4-12 us after the controller stops."""
+    await reset(dut)
+    C = mb_command
+    big = [(k * 0x0951 + 0x1234) & 0xFFFF for k in range(32)]
+    msgs = [[(C(5, 0, 3, 3), "cmd"), (0x1234, "data"), (0xFFFF, "data"), (0x0000, "data")],
+            [(C(5, 1, 4, 2), "cmd")],
+            [(C(7, 0, 3, 1), "cmd"), (0xAAAA, "data")],
+            [(C(5, 0, 9, 0), "cmd")] + [(w, "data") for w in big]]
+    got, answers = await mb_session(dut, msgs, host_words=[0xBEEF, 0x0042])
+    assert mb_parse_host(got) == [(C(5, 0, 3, 3), [0x1234, 0xFFFF, 0x0000], 0xA003),
+                                  (C(5, 1, 4, 2), [], 0xA002),
+                                  (C(5, 0, 9, 0), big, 0xA020)], [hex(w) for w in got]
+    status = (5 << 11, "cmd")
+    assert [[(s, v, p) for _, s, v, p in a] for _, a in answers] == [
+        [("cmd", 5 << 11, True)],
+        [("cmd", 5 << 11, True), ("data", 0xBEEF, True), ("data", 0x0042, True)],
+        [],
+        [("cmd", 5 << 11, True)]], answers
+    times = [mb_response_us(end, a) for end, a in answers if a]
+    assert all(4 <= t <= 12 for t in times), times
+    dut._log.info(f"response times {times} us; status sync {status}")
+
+
+@cocotb.test()
+async def test_1553_rt_errors_and_distortion(dut):
+    """A parity error in a data word and a command cut short by a new command (no answer to either, and
+    the host told why), then three messages with every bus edge moved up to 100 ns (5 cycles) either way."""
+    await reset(dut)
+    import random
+    C = mb_command
+    msgs = [[(C(5, 0, 3, 2), "cmd"), (0x1111, "data", dict(parity_flip=1)), (0x2222, "data")],
+            [(C(5, 0, 3, 3), "cmd"), (0x3333, "data"), (C(5, 0, 1, 1), "cmd"), (0x4444, "data")],
+            [(C(5, 0, 1, 1), "cmd"), (0x0F0F, "data")]]
+    got, answers = await mb_session(dut, msgs)
+    assert mb_parse_host(got) == [(C(5, 0, 3, 2), [0, 0], 0xE100), (C(5, 0, 3, 3), [0x3333, 0, 0], 0xE201),
+                                  (C(5, 0, 1, 1), [0x0F0F], 0xA001)], [hex(w) for w in got]
+    assert [len(a) for _, a in answers] == [0, 0, 1], answers
+    words = [random.Random(k).getrandbits(16) for k in range(4)]
+    rng = random.Random(5)
+    msg = [(C(5, 0, 3, 4), "cmd")] + [(w, "data") for w in words]
+    got, answers = await mb_session(dut, [msg] * 3, jitter=lambda k: rng.randint(-5, 5))
+    assert mb_parse_host(got) == [(C(5, 0, 3, 4), words, 0xA004)] * 3, [hex(w) for w in got]
+
+
