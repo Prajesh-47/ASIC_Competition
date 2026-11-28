@@ -10,11 +10,18 @@
     jmp    bcn, label             ; or: jmp label
     ldi    r0, 0x1234             ; pseudo: two words if the value needs them
     cmpu   r0, 400                ; a constant: CMPUI (one word) up to 511, else CMPK (two words, two slots)
-    delay  1000                   ; pseudo: spend exactly this many cycles
+    delay  1000                   ; pseudo: spend exactly this many of the context's slots
+    delay  868 cycles             ; pseudo: spend exactly this many clock cycles, whatever NCTX is
     .equ   BIT, 434
     .ctx1  label                  ; where context 1 starts; .ctx2 and .ctx3 likewise
 
 Operands may use + - * / // << >> and parentheses over numbers and .equ names.
+
+NCTX is the number of contexts running, which the host sets at START. With n running, each context gets
+every nth cycle, so an instruction and each DLY count take n cycles. It is 1 + the highest .ctxN in the
+source, as the host loader counts, unless -D NCTX=n or .equ NCTX, n says otherwise; fewer contexts than
+the .ctx lines start is an error. "delay N cycles" is N / NCTX slots, and an error unless that is whole:
+edges can only land on the context's own slots.
 """
 import ast
 import argparse
@@ -57,10 +64,12 @@ def evaluate(text, names):
 
 
 class Program:
-    def __init__(self, words, labels, ctx1, listing, warnings=(), ctx=None):
+    def __init__(self, words, labels, ctx1, listing, warnings=(), ctx=None, nctx=None):
         self.words, self.labels, self.ctx1, self.listing = words, labels, ctx1, listing
         self.warnings = list(warnings)
         self.ctx = ctx or [ctx1, 0, 0]  # start addresses of contexts 1-3
+        # contexts running, NCTX: what host register 0 must hold, plus one
+        self.nctx = nctx or 1 + max([k for k, pc in enumerate(self.ctx, 1) if pc] or [0])
 
 
 def _clean(line):
@@ -125,7 +134,15 @@ def _translate(mnemonic, args, flags, named, names, labels, pc, final):
             out.append(("LDI", {"r": r, "hl": 1, "v": value >> 8}))
         return out
     if op == "DELAY":
-        return _delay_words(num(args[0])) if final else _delay_words(max(num(args[0]), 0))
+        n = num(args[0])
+        if "cycles" in flags:  # clock cycles: each of the context's slots is NCTX of them
+            nctx = names.get("NCTX", 1)
+            if n % nctx:
+                if final:
+                    raise AsmError(f"delay of {n} cycles isn't a whole number of slots with NCTX = {nctx}: "
+                                   f"the nearest are {n - n % nctx} and {n - n % nctx + nctx}")
+            n //= nctx
+        return _delay_words(n) if final else _delay_words(max(n, 0))
     if op == "SET":
         return [(op, {"line": num(args[0]), "v": num(args[1]), "tick": tick, "side": side(), "dly": dly})]
     if op == "MODE":
@@ -270,6 +287,9 @@ def _parse(line):
         if re.search(rf"\b{word}\b", rest):
             flags[word] = True
             rest = re.sub(rf"\b{word}\b", "", rest)
+    if mnemonic.upper() == "DELAY" and re.search(r"\bcycles\b", rest):  # delay N cycles: clock cycles, not slots
+        flags["cycles"] = True
+        rest = re.sub(r"\bcycles\b", "", rest)
     args = [a.strip() for a in rest.split(",") if a.strip()]
     return mnemonic, flags, named, args
 
@@ -290,6 +310,11 @@ def assemble(source, defines=None):
             line = m.group(2)
         if line:
             lines.append((number, line))
+    # NCTX, the contexts running: 1 + the highest .ctxN, as the host counts them, unless -D or .equ sets it.
+    # Found before the passes, since delays sized by it move labels
+    started = max([int(m.group(1)) for _, line in lines if (m := re.match(r"\.ctx([123])\b", line))] or [0])
+    if "NCTX" not in names and not any(re.match(r"\.equ\s+NCTX\s*,", line) for _, line in lines):
+        names["NCTX"] = 1 + started
     labels = {}
     # Sizes depend on values and values on labels, so iterate until the layout stops moving.
     for _ in range(8):
@@ -341,6 +366,12 @@ def assemble(source, defines=None):
         if label is not None and label not in labels:
             raise AsmError(f".ctx{k}: unknown label {label}")
     ctx = [labels[label] if label else 0 for label in ctx_labels]
+    nctx = names.get("NCTX")
+    if not isinstance(nctx, int) or not 1 <= nctx <= 4:
+        raise AsmError(f"NCTX must be 1 to 4, got {nctx}")
+    if nctx < 1 + started:
+        # Trial 2 hit this: two programs in one image, one still saying it ran alone, so its timing was wrong
+        raise AsmError(f"NCTX is {nctx}, but .ctx{started} starts context {started}, so {1 + started} run")
     # PROBE sets Z when the line is high, so `jmp z` after it reads backwards. It caused 3 bugs in the
     # adaptability trial. `jmp hi` / `jmp lo` say what's meant; this flags the old spelling.
     warnings, previous = [], None
@@ -377,7 +408,7 @@ def assemble(source, defines=None):
                                 f"called from line {number}; calls are two levels deep, so that routine's RET "
                                 f"would return into itself, not to line {number}")
     warnings = list(dict.fromkeys(warnings))
-    return Program(words, labels, ctx[0], listing, warnings, ctx)
+    return Program(words, labels, ctx[0], listing, warnings, ctx, nctx)
 
 
 def _args(line):

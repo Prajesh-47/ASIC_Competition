@@ -26,7 +26,7 @@ def run(source, cycles, push=(), wires=(), stimuli=(), defines=None, contexts=No
     model = Splice()
     model.load(prog.words)
     starts = prog.ctx
-    model.nctx = contexts or 1 + max([k for k, pc in enumerate(starts, 1) if pc] or [0])
+    model.nctx = contexts or prog.nctx  # NCTX: the count the program's delays were sized for
     model.ctx_pc = list(starts)
     for ctx, pull, push_to in routes:
         model.pull_sel[ctx], model.push_sel[ctx] = pull, push_to

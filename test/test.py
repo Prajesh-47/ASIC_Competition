@@ -652,6 +652,31 @@ inner1: delay 10
 
 
 @cocotb.test()
+async def test_delay_in_cycles_is_the_same_whatever_runs(dut):
+    """v2.1 assembler: NCTX comes from the .ctx lines, and "delay 600 cycles" is 600 / NCTX slots. On the chip,
+    at 1 to 4 contexts, the rise comes 600 cycles after the fall plus the SET's own slot, NCTX cycles."""
+    for n in (1, 2, 3, 4):
+        await reset(dut)
+        prog = assemble("delay 100\nmode 4, eng\nset 4, 0\ndelay 600 cycles\nset 4, 1\nhalt\nidle: halt\n"
+                        + "".join(f".ctx{k} idle\n" for k in range(1, n)))
+        assert prog.nctx == n
+        await load_program(dut, prog.words)
+        await write_reg(dut, 0, prog.nctx - 1)
+        for reg, pc in ((4, prog.ctx[0]), (16, prog.ctx[1]), (18, prog.ctx[2])):
+            await write_reg(dut, reg, pc >> 8)
+            await write_reg(dut, reg + 1, pc & 0xFF)
+        await start(dut)
+        trace = await capture(dut, 1600)
+        line = [(out >> 4) & 1 for out, _, _ in trace]
+        falls = [t for t in range(1, len(line)) if line[t - 1] and not line[t]]
+        rises = [t for t in range(1, len(line)) if line[t] and not line[t - 1] and falls and t > falls[0]]
+        assert len(falls) == 1 and len(rises) == 1 and rises[0] - falls[0] == 600 + n, (n, falls, rises)
+        await stop(dut)
+    for reg in (0, 4, 5, 16, 17, 18, 19):
+        await write_reg(dut, reg, 0)
+
+
+@cocotb.test()
 async def test_same_netlist_runs_other_protocols(dut):
     """No reset and no RTL change: load a different program each time, on the same running chip."""
     await reset(dut)

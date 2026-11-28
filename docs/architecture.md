@@ -126,6 +126,8 @@ Each context has its own `PC`, `R0`–`R3` (16-bit), `SR` (16-bit), `BC`, `TO`, 
 
 **Scheduling is set at `START` (v2, approved 2026-11-10 for 8x4):** 1, 2, 3 or 4 contexts take turns, one cycle each, so with `n` contexts each runs at 1/`n` rate. All four contexts are full: each has every register above and its own timer, which keep running every cycle. They share the program macro, and the fetch in each cycle is for the next slot's context. Host register 0 holds the count less one (writing 1 still means two), and registers 16-19 hold the start addresses of contexts 2 and 3.
 
+**Timing constants and the context count (v2.1, assembler only):** the assembler's name `NCTX` is the number of contexts running: 1 + the highest `.ctxN` in the source, as the host loader counts them, unless `-D NCTX=n` or `.equ NCTX, n` sets it, and an error if that is fewer than the `.ctx` lines start. `delay n cycles` spends n clock cycles, which is n / `NCTX` of the context's slots, and is an error unless that is a whole number, since edges only land on the context's own slots. Plain `delay n` still counts slots, so every existing program assembles as before.
+
 **Links between contexts:** two 4-word link FIFOs. Each context's `PULL`/`PULLW` and `PUSH` are routed, by host registers 20 and 21 (2 bits per context: host, link 0 or link 1), so one context's output is another's input with no host in between. Programs don't change: a UART receiver and an SPI controller written for the host become a bridge by routing alone. A full link sets `F` on `PUSH`, like the host FIFO. Register 22 reads the link levels and the halted flags.
 
 ### 5.3 Bit timer and tick
