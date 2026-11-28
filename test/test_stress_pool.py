@@ -368,3 +368,204 @@ async def test_pd_loopback_four_contexts(dut):
     await clear_contexts(dut)
     got = pd_rx_parse(host.got)
     assert got == [(k, w, 0xA000 if k < 3 else None) for k, w in PD_TX_MSGS], [hex(w) for w in host.got]
+
+
+# ------------------------------------------------------------------ Bidirectional DShot
+# From the Betaflight DShot wiki (read for this trial): DSHOT600's bit is 1.67 us, high 625 ns for a 0 and
+# 1250 ns for a 1; a frame is 11 bits of throttle MSB first, a telemetry bit and a 4-bit check. In
+# bidirectional DShot the levels are inverted (idle is 1) and the check is the complement of the XOR of the
+# other three nibbles. The ESC answers 30 us after the frame, at 5/4 of the bit rate: 16 bits (12 of eRPM
+# period as eee mmmmmmmmm, then a check by the same complemented-XOR rule), each nibble GCR-coded to 5 bits
+# (0-F -> 19 1B 12 13 1D 15 16 17 1A 09 0A 0B 1E 0D 0E 0F), and the 20 bits sent as 21: a 0, then the
+# previous level toggled for each 1. From symonb's BDShot write-up (read): the first of the 21 bits is
+# always 0; the author measured the reply rate as 4/3, not 5/4, on his ESCs. The reply's nibble order (most
+# significant first) is from memory of Betaflight's decoder, not re-read.
+DS_GCR = [0x19, 0x1B, 0x12, 0x13, 0x1D, 0x15, 0x16, 0x17, 0x1A, 0x09, 0x0A, 0x0B, 0x1E, 0x0D, 0x0E, 0x0F]
+DS_BIT = 50e6 / 600e3  # 83.3 cycles
+
+
+def ds_check(v12):
+    """The bidirectional check nibble: the complement of the XOR of the three nibbles of v12."""
+    return ~(v12 ^ v12 >> 4 ^ v12 >> 8) & 0xF
+
+
+def ds_reply_levels(v12, crc_flip=0, bad_group=None):
+    """The 21 line levels of an ESC's reply carrying the eRPM period v12."""
+    v16 = v12 << 4 | (ds_check(v12) ^ crc_flip)
+    groups = [DS_GCR[(v16 >> s) & 15] for s in (12, 8, 4, 0)]
+    if bad_group is not None:
+        groups[bad_group] = 0b00000
+    bits = [(g >> (4 - k)) & 1 for g in groups for k in range(5)]
+    levels = [0]
+    for b in bits:
+        levels.append(levels[-1] ^ b)
+    return levels
+
+
+class DshotEsc:
+    """An ESC on the far end of the line. It reads the chip's frames from the pad's changes (chip(): the
+    level, or None when the chip lets go), checks their timing to `tol` of a bit and their check nibble,
+    and answers 30 us after each with the next entry of `replies`: an eRPM period, a dict of
+    ds_reply_levels options with "v", or None for no answer. `clock` scales its reply bit time (an ESC's
+    own oscillator) and `rate` is the reply's rate over the command's (5/4 by Betaflight)."""
+
+    def __init__(self, replies, bit=DS_BIT, clock=1.0, tol=0.08, rate=5 / 4):
+        self.replies, self.bit, self.clock, self.tol, self.rate = list(replies), bit, clock, tol, rate
+        self.frames, self.errors = [], []
+        self.fall = None
+        self.cur = []  # (fall time, low width) of this frame's bits
+        self.chip_level = None
+
+    def chip(self, t, level):
+        """Returns reply edges [(cycle, level, or None to let go)] once a frame is complete."""
+        before, self.chip_level = self.chip_level, level
+        was = 1 if before is None else before
+        now = 1 if level is None else level
+        if was == 1 and now == 0:
+            if self.cur and t - self.cur[-1][0] > 3 * self.bit:
+                self.errors.append(f"frame of {len(self.cur)} bits ended at {t}")
+                self.cur = []
+            self.fall = t
+        elif was == 0 and now == 1 and self.fall is not None:
+            self.cur.append((self.fall, t - self.fall))
+            self.fall = None
+            if len(self.cur) == 16:
+                return self.frame()
+        return []
+
+    def frame(self):
+        bits, b = self.cur, self.bit
+        self.cur = []
+        for k, (t0, w) in enumerate(bits):
+            if k and abs(t0 - bits[k - 1][0] - b) > self.tol * b:
+                self.errors.append(f"bit period {t0 - bits[k - 1][0]} at bit {k}")
+            if not (abs(w - 0.375 * b) <= self.tol * b or abs(w - 0.75 * b) <= self.tol * b):
+                self.errors.append(f"low for {w} at bit {k}")
+        value = sum((w > 0.5625 * b) << (15 - k) for k, (_, w) in enumerate(bits))
+        v12, check = value >> 4, value & 15
+        self.frames.append((v12, check == ds_check(v12)))
+        reply = self.replies.pop(0) if self.replies else None
+        if reply is None:
+            return []
+        opts = dict(reply) if isinstance(reply, dict) else {"v": reply}
+        levels = ds_reply_levels(opts.pop("v"), **opts)
+        start = bits[-1][0] + b + 30e-6 * 50e6
+        rb = b / self.rate * self.clock
+        edges = [(round(start + k * rb), v) for k, v in enumerate(levels)]
+        return edges + [(round(start + 21 * rb), None)]
+
+
+class DshotBench:
+    """Puts a DshotEsc on line 0 of the RTL: the line is the ESC's level while it drives, else the chip's,
+    else pulled up. Flags any moment when both drive."""
+
+    def __init__(self, dut, esc):
+        self.dut, self.esc, self.esc_level, self.clash = dut, esc, None, []
+        self.task = cocotb.start_soon(self.watch())
+        self.players = []
+
+    def update(self):
+        out, oe = int(self.dut.uio_out.value), int(self.dut.uio_oe.value)
+        chip = (out & 1) if oe & 1 else None
+        if chip is not None and self.esc_level is not None:
+            self.clash.append(cycles_now())
+        v = self.esc_level if self.esc_level is not None else 1 if chip is None else chip
+        self.dut.uio_in.value = int(self.dut.uio_in.value) & ~1 | v
+
+    async def play(self, edges):
+        for t, v in edges:
+            now = cycles_now()
+            if t > now:
+                await wait_cycles(t - now)
+            self.esc_level = v
+            self.update()
+
+    async def watch(self):
+        last = None
+        while True:
+            out, oe = int(self.dut.uio_out.value), int(self.dut.uio_oe.value)
+            chip = (out & 1) if oe & 1 else None
+            if chip != last:
+                last = chip
+                edges = self.esc.chip(cycles_now(), chip)
+                if edges:
+                    self.players.append(cocotb.start_soon(self.play(edges)))
+                self.update()
+            await First(Edge(self.dut.uio_out), Edge(self.dut.uio_oe))
+
+    def close(self):
+        self.task.cancel()
+
+
+async def ds_session(dut, commands, esc, cycles_each=6000, **defines):
+    prog = assemble(source("stress_dshot.s"), defines)
+    await run_image(dut, prog)
+    bench = DshotBench(dut, esc)
+    host = Host(dut)
+    await host.exchange()
+    for c in commands:
+        await host.send([c])
+        await wait_cycles(cycles_each)
+    await host.collect(2 * len(commands), poll=1000, limit=50)
+    bench.close()
+    await clear_contexts(dut)
+    words = host.got
+    return [(words[i], words[i + 1]) for i in range(0, len(words) - 1, 2)], bench
+
+
+def ds_cmd(throttle, telemetry=0):
+    return throttle << 1 | telemetry
+
+
+def ds_reply16(v12, crc_flip=0):
+    return v12 << 4 | (ds_check(v12) ^ crc_flip)
+
+
+@cocotb.test()
+async def test_dshot600_commands_and_telemetry(dut):
+    """DShot600, bidirectional: four commands, each frame's timing and inverted check read by the ESC
+    model, and its 21-bit GCR answer at 5/4 of the rate decoded and checked by the chip."""
+    await reset(dut)
+    replies = [0x1F3, 0xFFF, 0x000, 0xA5C]
+    cmds = [ds_cmd(48), ds_cmd(1046, 1), ds_cmd(2047), ds_cmd(0)]
+    esc = DshotEsc(replies)
+    got, bench = await ds_session(dut, cmds, esc)
+    assert not esc.errors and not bench.clash, (esc.errors, bench.clash)
+    assert esc.frames == [(c, True) for c in cmds], esc.frames
+    assert got == [(0xA000, ds_reply16(v)) for v in replies], [(hex(a), hex(b)) for a, b in got]
+
+
+def ds_rate(kbit):
+    """Firmware constants for DShot at kbit kbit/s."""
+    bit = 50e3 / kbit
+    return dict(BIT=round(bit), T0=round(bit * 0.375), T1=round(bit * 0.75), RB=round(bit * 0.8))
+
+
+@cocotb.test()
+async def test_dshot_reply_clock_and_rates(dut):
+    """The ESC's reply clock 5% slow and 5% fast, and at 4/3 of the rate instead of 5/4 (what symonb
+    measured); then DShot300 and DShot1200 with the same file, only the timing constants changed."""
+    await reset(dut)
+    replies = [0x1F3, 0x2A7]
+    cmds = [ds_cmd(48), ds_cmd(1500)]
+    for kbit, clock, rate in ((600, 0.95, 5 / 4), (600, 1.05, 5 / 4), (600, 1.0, 4 / 3),
+                              (300, 1.0, 5 / 4), (1200, 0.95, 5 / 4), (1200, 1.05, 5 / 4)):
+        d = ds_rate(kbit)
+        esc = DshotEsc(replies, bit=50e3 / kbit, clock=clock, rate=rate)
+        got, bench = await ds_session(dut, cmds, esc, cycles_each=int(50e3 / kbit * 46) + 3000, **d)
+        assert not esc.errors and not bench.clash, (kbit, clock, esc.errors, bench.clash)
+        assert esc.frames == [(c, True) for c in cmds], (kbit, esc.frames)
+        assert got == [(0xA000, ds_reply16(v)) for v in replies], (kbit, clock, rate, got)
+
+
+@cocotb.test()
+async def test_dshot_reply_errors(dut):
+    """A reply with a wrong check nibble, one with a 5-bit group that isn't GCR, and no reply at all, then a
+    good one: each reported, and the master carries on."""
+    await reset(dut)
+    replies = [dict(v=0x010, crc_flip=1), dict(v=0x010, bad_group=2), None, 0x055]
+    esc = DshotEsc(replies)
+    got, bench = await ds_session(dut, [ds_cmd(100)] * 4, esc)
+    assert not esc.errors and not bench.clash, (esc.errors, bench.clash)
+    assert [s for s, _ in got] == [0xC000, 0xE002, 0xE001, 0xA000], got
+    assert got[3][1] == ds_reply16(0x055), got
