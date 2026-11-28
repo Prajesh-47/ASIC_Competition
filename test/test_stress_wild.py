@@ -1054,9 +1054,9 @@ def modbus_basic_check(dev):
     assert to_slave[1]["bytes"] == sent[1] and to_slave[2]["bytes"] == sent[2]
     assert to_master[1]["bytes"] == modbus_frame([MB_A, 3, 6, 0x10, 0x00, MB_V >> 8, MB_V & 0xFF, 0x10, 0x02])
     assert to_master[2]["bytes"] == sent[2]
-    # latency: two characters and t1.5 at most, on each request
+    # latency: one character, plus the start bit's detection and a few instructions
     for (t, _), f in zip(dev.sent, to_slave):
-        assert f["start"] - t < 3 * 11 * dev.bit, f["start"] - t
+        assert f["start"] - t < 1.2 * 11 * dev.bit, f["start"] - t
 
 
 def modbus_faults():
@@ -1114,7 +1114,7 @@ async def modbus_case(bench_, dev):
 async def test_modbus_inline_forces_a_register(dut):
     """115,200 baud, fixed t1.5 and t3.5. A write of 0x1234 to register 1 of slave 0x11 reaches the slave as
     0x00FF with a valid CRC, and the slave's echo reaches the master as 0x1234 with a valid CRC. A read and
-    a write to another register pass unchanged. Every output frame is whole; latency under 3 characters."""
+    a write to another register pass unchanged. Every output frame is whole; latency about one character."""
     dev = ModbusBench(434, modbus_basic(434))
     await on_rtl(dut, modbus_firmware(434), dev, lambda b: modbus_case(b, dev), **MODBUS_SETUP)
     modbus_basic_check(dev)
