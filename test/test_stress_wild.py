@@ -74,15 +74,15 @@ class ModelBench:
     async def wait(self, n):
         for _ in range(int(n)):
             p = self.m.step(ui=0xFF, uio=self.uio)
-            pins = (p["out"], p["oe"])
+            pins = (p["out"], p["oe"], p["uo"] >> 4)
             # sparse: call the device only when the pins change or when it asked to be woken, as RtlBench
             # does, which checks that the device models are exact under that calling pattern
             if not self.sparse or pins != self.last_pins or (self.next_wake is not None and self.t >= self.next_wake):
-                self.uio = readback(self.device.step(self.t, *pins), *pins)
+                self.uio = readback(step_device(self.device, self.t, *pins), *pins[:2])
                 self.next_wake = device_wake(self.device, self.t)
                 self.last_pins = pins
             else:
-                self.uio = readback(self.uio, *pins)
+                self.uio = readback(self.uio, *pins[:2])
             self.t += 1
 
     async def xfer(self, words, slots):
@@ -95,6 +95,13 @@ class ModelBench:
 
     async def close(self):
         pass
+
+
+def step_device(device, t, out, oe, aux):
+    """Devices that watch AUX_OUT (uo[7:4]) get it as a fourth argument."""
+    if getattr(device, "uses_aux", False):
+        return device.step(t, out, oe, aux)
+    return device.step(t, out, oe)
 
 
 def device_wake(device, t):
@@ -133,11 +140,14 @@ class RtlBench:
             await FallingEdge(dut.clk)
             t = self.now() - self.t0
             out, oe = int(dut.uio_out.value), int(dut.uio_oe.value)
-            dut.uio_in.value = readback(self.device.step(t, out, oe), out, oe)
+            aux = int(dut.uo_out.value) >> 4
+            dut.uio_in.value = readback(step_device(self.device, t, out, oe, aux), out, oe)
             wake = device_wake(self.device, t)
             if wake is not None and wake <= t + 1:
                 continue
             triggers = [Edge(dut.uio_out), Edge(dut.uio_oe)]
+            if getattr(self.device, "uses_aux", False):
+                triggers.append(Edge(dut.uo_out))
             if wake is not None:  # lands inside cycle `wake`, before its falling edge
                 triggers.append(Timer(CYCLE_NS * (wake - t) - 5, "ns"))
             await First(*triggers)
@@ -1136,3 +1146,366 @@ async def test_modbus_inline_19200_gaps(dut):
     dev = ModbusBench(2604, modbus_gaps(2604))
     await on_rtl(dut, modbus_firmware(2604), dev, lambda b: modbus_case(b, dev), **MODBUS_SETUP)
     modbus_gaps_check(dev)
+
+
+# ------------------------------------------------------------------ ONFI NAND, asynchronous mode 0
+# Source, read for this trial: ONFI 2.2 (Open NAND Flash Interface Specification, revision 2.2, 2009):
+#   table 22  asynchronous timing mode 0, in ns: tWP >= 50, tWH >= 30, tWC >= 100, tCLS >= 50, tCLH >= 20,
+#             tALS >= 50, tALH >= 20, tDS >= 40, tDH >= 20, tRP >= 50, tREH >= 30, tRC >= 100, tREA <= 40,
+#             tWHR >= 120, tRHW >= 200, tADL >= 200, tCLR >= 20, tAR >= 25, tRHOH >= 0 (data may change
+#             as soon as RE# rises).
+#   5.1       command set: Reset FFh, Read ID 90h, Read Parameter Page ECh, Read Status 70h, Read 00h-30h,
+#             Page Program 80h-10h, Block Erase 60h-D0h.
+#   5.6       Read ID with address 20h returns the ONFI signature 4Fh 4Eh 46h 49h; address 00h the JEDEC
+#             manufacturer and device IDs.
+#   5.7.1     parameter page: "ONFI" at bytes 0-3, bytes per page at 80-83, spare bytes at 84-85, pages per
+#             block at 92-95, blocks per LUN at 96-99, address cycles at 101; bytes 254-255 a CRC-16 over
+#             bytes 0-253, polynomial 8005h, initial value 4F4Eh, MSB first, no final XOR.
+#   5.13      status: bit 6 RDY, bit 5 ARDY, bit 0 FAIL, bit 7 WP#.
+# Not from the spec: the busy times below are short stand-ins (a real tR is tens of microseconds), the
+# IDs and names are made up, and 00h after Read Status resumes data output, which the spec describes for
+# Read Status during a read.
+
+T_NS = 20
+ONFI0 = dict(tWP=50, tWH=30, tWC=100, tCLS=50, tCLH=20, tALS=50, tALH=20, tDS=40, tDH=20, tRP=50, tREH=30,
+             tRC=100, tREA=40, tWHR=120, tRHW=200, tADL=200, tCLR=20, tAR=25)
+
+
+def onfi_crc(data):
+    reg = 0x4F4E
+    for byte in data:
+        for k in range(7, -1, -1):
+            bit = (byte >> k) & 1
+            top = (reg >> 15) & 1
+            reg = (reg << 1) & 0xFFFF
+            if top ^ bit:
+                reg ^= 0x8005
+    return reg
+
+
+def onfi_param_page(page=2048, spare=64, ppb=64, blocks=16):
+    p = bytearray(256)
+    p[0:4] = b"ONFI"
+    p[4:6] = (0x02).to_bytes(2, "little")          # ONFI 1.0
+    p[32:44] = b"SPLICE TEST "
+    p[44:64] = b"STRESS-WILD NAND    "
+    p[80:84] = page.to_bytes(4, "little")
+    p[84:86] = spare.to_bytes(2, "little")
+    p[92:96] = ppb.to_bytes(4, "little")
+    p[96:100] = blocks.to_bytes(4, "little")
+    p[100] = 1
+    p[101] = 0x23                                  # 3 row and 2 column address cycles
+    p[102] = 1
+    p[129:131] = (0x0001).to_bytes(2, "little")    # timing mode 0
+    p[254:256] = onfi_crc(p[:254]).to_bytes(2, "little")
+    return bytes(p)
+
+
+class Nand:
+    """An ONFI target on IO0-7 (uio), CLE/ALE/WE#/RE# on AUX_OUT 0-3, checking the host's mode 0 timing.
+    Data out is valid tREA after RE# falls, and the inverse of it before then and after RE# rises, so a
+    sample taken early or late reads wrong."""
+
+    uses_aux = True
+
+    def __init__(self, page=2048, spare=64, ppb=64, blocks=16, t_r=1000, t_prog=2000, t_bers=3000,
+                 bad_blocks=(), timing=ONFI0):
+        self.page_size, self.full = page, page + spare
+        self.ppb, self.blocks = ppb, blocks
+        self.t_r, self.t_prog, self.t_bers = t_r, t_prog, t_bers
+        self.bad = set(bad_blocks)
+        self.timing = {k: -(-v // T_NS) for k, v in timing.items()}  # in whole cycles, rounded up
+        self.trea = timing["tREA"] // T_NS
+        self.array = {}
+        self.param = onfi_param_page(page, spare, ppb, blocks)
+        self.errors, self.log = [], []
+        self.prev = None
+        self.last = {}                 # signal -> cycle of its last change
+        self.busy_until = 0
+        self.fail = 0
+        self.mode, self.out, self.optr = "none", b"", 0
+        self.cmd, self.addr, self.reg = None, [], bytearray(b"\xff" * self.full)
+        self.col = 0
+        self.re_low = False
+        self.valid_at = None
+        self.prev_cycle = None         # kind of the last WE# cycle: "cmd", "addr" or "data"
+        self.last_addr_rise = None
+        self.data_out = 0xFF
+
+    def err(self, t, text):
+        self.errors.append(f"cycle {t}: {text}")
+
+    def since(self, name, t):
+        return t - self.last.get(name, -10**9)
+
+    def check(self, t, name, ref, rule):
+        if self.since(ref, t) < self.timing[rule]:
+            self.err(t, f"{rule}: {self.since(ref, t) * T_NS} ns, needs {self.timing[rule] * T_NS}")
+
+    def step(self, t, out, oe, aux):
+        cle, ale, we, re = aux & 1, (aux >> 1) & 1, (aux >> 2) & 1, (aux >> 3) & 1
+        now = {"cle": cle, "ale": ale, "we": we, "re": re, "oe": oe, "io": out & oe}
+        if self.prev is None:
+            self.prev = now
+            for k in now:
+                self.last[k] = -10**9
+        p = self.prev
+        # hold times after WE# rises: CLE, ALE and IO may not change for tCLH, tALH, tDH
+        for k, rule in (("cle", "tCLH"), ("ale", "tALH"), ("io", "tDH"), ("oe", "tDH")):
+            if now[k] != p[k] and self.since("we_rise", t) < self.timing[rule]:
+                self.err(t, f"{rule}: {k} changed {self.since('we_rise', t) * T_NS} ns after WE# rose")
+        if p["we"] and not we:  # WE# falls
+            self.check(t, "we", "we_rise", "tWH")
+            self.check(t, "we", "we_fall", "tWC")
+            self.check(t, "we", "re_rise", "tRHW")
+            self.last["we_fall"] = t
+        if not p["we"] and we:  # WE# rises: the target latches
+            self.check(t, "we", "we_fall", "tWP")
+            if cle:
+                self.check(t, "cle", "cle", "tCLS")
+            if ale:
+                self.check(t, "ale", "ale", "tALS")
+            if oe != 0xFF:
+                self.err(t, f"WE# rose with IO not driven (oe {oe:#04x})")
+            self.check(t, "io", "io", "tDS")
+            self.check(t, "io", "oe", "tDS")
+            self.last["we_rise"] = t
+            self.latch(t, cle, ale, out & oe)
+        if p["re"] and not re:  # RE# falls
+            self.check(t, "re", "re_rise", "tREH")
+            self.check(t, "re", "re_fall", "tRC")
+            self.check(t, "re", "we_rise", "tWHR")
+            if not cle:
+                self.check(t, "cle", "cle", "tCLR")
+            else:
+                self.err(t, "RE# fell with CLE high")
+            if not ale:
+                self.check(t, "ale", "ale", "tAR")
+            else:
+                self.err(t, "RE# fell with ALE high")
+            self.last["re_fall"] = t
+            self.re_low = True
+            self.data_out = self.next_byte(t)
+            self.valid_at = t + self.trea
+        if not p["re"] and re:  # RE# rises: data may go at once (tRHOH 0)
+            self.check(t, "re", "re_fall", "tRP")
+            self.last["re_rise"] = t
+            self.re_low = False
+            self.valid_at = None
+        if self.re_low and oe:
+            self.err(t, f"host drives IO ({oe:#04x}) while RE# is low")
+        for k in now:
+            if now[k] != p[k]:
+                self.last[k] = t
+        self.prev = now
+        # the bus as the chip sees it next cycle: the target's byte while RE# is low and tREA has passed
+        if self.re_low:
+            value = self.data_out if t + 1 >= self.valid_at else self.data_out ^ 0xFF
+        else:
+            value = 0xFF ^ (self.data_out if self.mode != "none" else 0)  # stale, so a late sample is wrong
+        return value
+
+    def wake(self, t):
+        if self.valid_at is not None and t + 1 < self.valid_at:
+            return self.valid_at - 1
+        return None
+
+    # ---- the target's command behaviour
+    def busy(self, t):
+        return t < self.busy_until
+
+    def latch(self, t, cle, ale, v):
+        kind = "cmd" if cle else "addr" if ale else "data"
+        if kind == "data" and self.prev_cycle == "addr":
+            if t - self.last_addr_rise < self.timing["tADL"]:
+                self.err(t, f"tADL: {(t - self.last_addr_rise) * T_NS} ns")
+        if kind == "addr":
+            self.last_addr_rise = t
+        self.prev_cycle = kind
+        if self.busy(t) and not (kind == "cmd" and v in (0x70, 0xFF)):
+            self.err(t, f"{kind} {v:#04x} while busy")
+            return
+        self.log.append((kind, v))
+        if kind == "cmd":
+            self.command(t, v)
+        elif kind == "addr":
+            self.addr.append(v)
+            if self.cmd == 0x90 and len(self.addr) == 1:
+                ids = {0x00: bytes([0x2C, 0xF1, 0x80, 0x95, 0x02]), 0x20: b"ONFI"}
+                self.mode, self.out, self.optr = "data", ids.get(v, b"\x00" * 4), 0
+            elif self.cmd == 0x80 and len(self.addr) == 2:
+                self.col = self.addr[0] | self.addr[1] << 8  # data input starts at the column given
+            elif self.cmd == 0xEC and len(self.addr) == 1:
+                self.busy_until = t + self.t_r
+                self.mode, self.out, self.optr = "data", self.param * 3, 0
+        elif kind == "data" and self.cmd == 0x80:
+            if self.col < self.full:
+                self.reg[self.col] = v
+            self.col += 1
+
+    def row(self):
+        a = self.addr
+        r = a[2] | a[3] << 8 | a[4] << 16 if len(a) >= 5 else a[0] | a[1] << 8 | a[2] << 16
+        return r // self.ppb, r % self.ppb
+
+    def command(self, t, v):
+        if v == 0xFF:
+            self.busy_until, self.fail, self.mode, self.cmd, self.addr = t + 500, 0, "none", None, []
+        elif v == 0x70:
+            self.saved, self.mode = (self.mode, self.out, self.optr), "status"
+        elif v == 0x00:
+            if self.mode == "status" and getattr(self, "saved", None):
+                self.mode, self.out, self.optr = self.saved  # back to data output
+            self.cmd, self.addr = 0x00, []
+        elif v == 0x30 and self.cmd == 0x00 and len(self.addr) == 5:
+            block, page = self.row()
+            self.col = self.addr[0] | self.addr[1] << 8
+            data = self.array.get((block, page), b"\xff" * self.full)
+            self.mode, self.out, self.optr = "data", data, self.col
+            self.busy_until = t + self.t_r
+            self.log.append(("read", block, page, self.col))
+        elif v == 0x80:
+            self.cmd, self.addr, self.reg = 0x80, [], bytearray(b"\xff" * self.full)
+            self.mode = "none"
+        elif v == 0x10 and self.cmd == 0x80 and len(self.addr) == 5:
+            block, page = self.row()
+            self.fail = int(block in self.bad)
+            if not self.fail:  # programming only clears bits
+                old = self.array.get((block, page), b"\xff" * self.full)
+                self.array[(block, page)] = bytes(a & b for a, b in zip(old, self.reg))
+            self.busy_until, self.cmd = t + self.t_prog, None
+            self.log.append(("program", block, page))
+        elif v == 0x60:
+            self.cmd, self.addr = 0x60, []
+        elif v == 0xD0 and self.cmd == 0x60 and len(self.addr) == 3:
+            block, _ = self.row()
+            self.fail = int(block in self.bad)
+            if not self.fail:
+                for pg in range(self.ppb):
+                    self.array.pop((block, pg), None)
+            self.busy_until, self.cmd = t + self.t_bers, None
+            self.log.append(("erase", block))
+        elif v in (0x90, 0xEC):
+            self.cmd, self.addr = v, []
+        else:
+            self.err(t, f"unexpected command {v:#04x}")
+
+    def next_byte(self, t):
+        if self.mode == "status":
+            ready = not self.busy(t)
+            return 0x80 | ready << 6 | ready << 5 | (self.fail if ready else 0)
+        if self.busy(t):
+            self.err(t, "data read while busy")
+            return 0x00
+        if self.mode == "data":
+            b = self.out[self.optr] if self.optr < len(self.out) else 0x00
+            self.optr += 1
+            return b
+        self.err(t, "RE# with no data to give")
+        return 0x00
+
+
+class NandHost:
+    """The host's side of ONFI, from the spec's command definitions, over the firmware's bus-cycle words."""
+
+    def __init__(self, bench):
+        self.host, self.bench = Host(bench), bench
+
+    async def cycles(self, words):
+        await self.host.send(words)
+
+    async def read(self, n):
+        await self.host.send([0x0400 | (n & 0xFF)])
+        words = await self.host.collect(n // 2, poll=1000, limit=400000)
+        assert len(words) == n // 2, f"read {len(words)} of {n // 2} words"
+        return [b for w in words for b in (w & 0xFF, w >> 8)]
+
+    async def status(self):
+        await self.cycles([0x0170])
+        return (await self.read(2))[1]
+
+    async def wait_ready(self, limit=200):
+        for _ in range(limit):
+            st = await self.status()
+            if st & 0x40:
+                return st
+        raise AssertionError("never ready")
+
+    async def reset(self):
+        await self.cycles([0x01FF])
+        return await self.wait_ready()
+
+    async def read_id(self, addr, n):
+        await self.cycles([0x0190, 0x0200 | addr])
+        return await self.read(n)
+
+    async def param_page(self):
+        await self.cycles([0x01EC, 0x0200])
+        await self.wait_ready()
+        await self.cycles([0x0100])  # back to data output after Read Status
+        return bytes(await self.read(256))
+
+    def address(self, block, page, col, ppb):
+        row = block * ppb + page
+        return [0x0200 | col & 0xFF, 0x0200 | col >> 8, 0x0200 | row & 0xFF, 0x0200 | (row >> 8) & 0xFF,
+                0x0200 | row >> 16]
+
+    async def read_page(self, block, page, col, n, ppb):
+        await self.cycles([0x0100] + self.address(block, page, col, ppb) + [0x0130])
+        await self.wait_ready()
+        await self.cycles([0x0100])
+        return await self.read(n)
+
+    async def program(self, block, page, col, data, ppb):
+        await self.cycles([0x0180] + self.address(block, page, col, ppb) + [0x0300 | b for b in data] + [0x0110])
+        return await self.wait_ready()
+
+    async def erase(self, block, ppb):
+        row = block * ppb
+        await self.cycles([0x0160, 0x0200 | row & 0xFF, 0x0200 | (row >> 8) & 0xFF, 0x0200 | row >> 16, 0x01D0])
+        return await self.wait_ready()
+
+
+async def nand_session(bench, nand):
+    h = NandHost(bench)
+    st = await h.reset()
+    assert st & 0x60 == 0x60 and not st & 1, hex(st)
+    assert bytes(await h.read_id(0x20, 4)) == b"ONFI"
+    assert (await h.read_id(0x00, 2)) == [0x2C, 0xF1]
+    pp = await h.param_page()
+    assert pp[:4] == b"ONFI" and onfi_crc(pp[:254]) == int.from_bytes(pp[254:256], "little"), pp[:8]
+    page = int.from_bytes(pp[80:84], "little")
+    ppb = int.from_bytes(pp[92:96], "little")
+    assert (page, ppb) == (2048, 64)
+    st = await h.erase(1, ppb)
+    assert not st & 1, hex(st)
+    data = [(k * 37 + 5) & 0xFF for k in range(32)]
+    st = await h.program(1, 3, 0, data, ppb)
+    assert not st & 1, hex(st)
+    st = await h.program(1, 3, 2040, [0xA5, 0x5A, 0x00, 0xFF], ppb)  # partial page, at the end
+    assert not st & 1
+    got = await h.read_page(1, 3, 0, 32, ppb)
+    assert got == data, got
+    got = await h.read_page(1, 3, 2038, 8, ppb)
+    assert got == [0xFF, 0xFF, 0xA5, 0x5A, 0x00, 0xFF, 0xFF, 0xFF], got
+    st = await h.program(5, 0, 0, [0], ppb)  # a bad block: the target reports FAIL
+    assert st & 1, hex(st)
+    return h
+
+
+def nand_errors(nand):
+    """Every timing or protocol error, less the one stray WE# pulse at START: AUX_OUT reads 0 at reset and
+    while stopped, so the active-low WE# and RE# on it are asserted until the firmware's first instruction."""
+    rest = [e for e in nand.errors if not (int(e.split(":")[0].split()[1]) < 8 and "not driven" in e)]
+    return rest
+
+
+@cocotb_test()
+async def test_onfi_nand_mode0(dut):
+    """Reset, Read ID (ONFI signature and JEDEC IDs), the parameter page with its CRC, block erase, page
+    program (and a partial program at the page's end), page reads at two columns, and FAIL from a bad
+    block. The target checks every mode 0 timing of every bus cycle and that the host never drives IO
+    while RE# is low."""
+    nand = Nand(bad_blocks={5})
+    await on_rtl(dut, firmware("stress_w_onfi_nand.s"), nand, lambda b: nand_session(b, nand))
+    assert not nand_errors(nand), nand_errors(nand)[:5]
