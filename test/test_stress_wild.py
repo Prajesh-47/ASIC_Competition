@@ -143,7 +143,7 @@ class RtlBench:
             await First(*triggers)
 
     def now(self):
-        return get_sim_time("ns") // CYCLE_NS
+        return int(get_sim_time("ns")) // CYCLE_NS
 
     async def wait(self, n):
         if n > 0:
