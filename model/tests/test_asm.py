@@ -217,6 +217,24 @@ def test_all_firmware_assembles():
             assert assemble(source.read()).words, path
 
 
+def test_aux_idle_level_holds_across_stop_and_start():
+    """Register 24: AUX_OUT shows it while stopped, and a run's AUX state starts from it."""
+    m = Splice()
+    assert m.aux_idle == 0 and m.pins()["uo"] >> 4 == 0, "reset level must stay 0"
+    m.aux_idle = 0xB
+    assert m.pins()["uo"] >> 4 == 0xB, "stopped AUX_OUT doesn't follow register 24"
+    m.load(assemble("dly 20\nset 9, 0\nhalt").words)
+    m.start()
+    seen = [m.step()["uo"] >> 4 for _ in range(40)]
+    assert set(seen[:20]) == {0xB} and seen[-1] == 0x9, seen
+    m.aux_idle = 0x6  # running: the engine owns AUX_OUT
+    assert m.step()["uo"] >> 4 == 0x9
+    m.stop()
+    assert m.pins()["uo"] >> 4 == 0x6
+    m.start()
+    assert m.step()["uo"] >> 4 == 0x6
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in tests:

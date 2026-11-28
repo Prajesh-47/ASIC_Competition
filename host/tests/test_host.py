@@ -267,6 +267,23 @@ def test_cli_hex_file_and_registers():
     assert cli(chip, "reg", "3").strip() == "0x40"
 
 
+def test_cli_load_sets_aux_idle_before_start():
+    chip, order = Chip(), []
+    xfer = chip.xfer
+    chip.xfer = lambda d: order.append(d[0] if d[0] != 0x05 else (5, d[1])) or xfer(d)
+    cli(chip, "load", os.path.join(FIRMWARE, "uart_tx.s"), "-D", "BIT=20", "--aux-idle", "0xF", "--run")
+    assert chip.regs[24] == 0xF and order.index((5, 24)) < order.index(0x10), order
+    chip = Chip()
+    cli(chip, "load", os.path.join(FIRMWARE, "uart_tx.s"), "-D", "BIT=20")
+    assert 24 not in chip.regs, "register 24 written without --aux-idle"
+    try:
+        Board(chip.xfer).set_aux_idle(0x10)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a 5-bit AUX idle level was accepted")
+
+
 def test_exchange_encodes_and_keeps_only_waiting_words():
     sent = []
 

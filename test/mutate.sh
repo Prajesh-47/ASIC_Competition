@@ -193,5 +193,13 @@ run "cmpui: F compares the wrong way" $E "(is_cmpui && ui_reg < ui_k)" "(is_cmpu
 run "cmpui: doesn't set Z" $E "(is_cmpui && ui_reg == ui_k) || " ""
 run "cmpui: constant cut to 8 bits" $E "{7'd0, ins[8:0]}" "{8'd0, ins[7:0]}"
 run "cmpui: compares the wrong register" $E "rr[{c, ins[10:9]}]" "rr[{c, ins[9:8]}]"
+run "aux idle: stopped AUX_OUT is 0" $T "(engine_rst || !running) ? aux_idle : eng_nx[11:8]" "(engine_rst || !running) ? 4'd0 : eng_nx[11:8]"
+run "aux idle: a run's AUX state starts from 0" $E "eng <= {aux_idle, 8'hFF};" "eng <= 12'h0FF;"
+run "aux idle: shown only on the reset or stop edge" $T "(engine_rst || !running) ? aux_idle" "engine_rst ? aux_idle"
+run "aux idle: shown while running" $T "(engine_rst || !running) ? aux_idle" "1'b1 ? aux_idle"
+run "aux idle: register 24 not written" $T "5'd24: aux_idle <= reg_wdata[3:0];" ""
+run "aux idle: register 24 doesn't read back" $T "5'd24: reg_rdata = {4'd0, aux_idle};" ""
+run "aux idle: register 23 clears it" $T "5'd23: host_quad <= reg_wdata[0];" "5'd23: begin host_quad <= reg_wdata[0]; aux_idle <= 4'd0; end"
+run "aux idle: a run starts from it bit-reversed" $E "eng <= {aux_idle, 8'hFF};" "eng <= {aux_idle[0], aux_idle[1], aux_idle[2], aux_idle[3], 8'hFF};"
 rm -rf sim_build results.xml
 echo done | tee -a "$OUT"

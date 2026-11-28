@@ -44,6 +44,8 @@ def run_command(args, board, link, out=sys.stdout):
     elif args.cmd == "load":
         words, ctx1 = read_words(args.file, dict(args.define))
         board.stop()
+        if args.aux_idle is not None:
+            board.set_aux_idle(args.aux_idle)
         board.load(words)
         board.set_contexts(ctx1)
         if board.read_program(len(words)) != list(words):
@@ -84,6 +86,8 @@ def build_parser():
     p.add_argument("file", help=".s to assemble, or a hex file")
     p.add_argument("-D", dest="define", action="append", type=parse_define, default=[], metavar="NAME=VALUE")
     p.add_argument("--run", action="store_true", help="start after loading")
+    p.add_argument("--aux-idle", type=number, metavar="LEVEL",
+                   help="AUX_OUT[3:0] while stopped and at START (register 24), e.g. 0xF for active-low strobes")
     sub.add_parser("run", help="start the program")
     sub.add_parser("stop", help="stop the program and release the lines")
     sub.add_parser("status", help="print the status byte")

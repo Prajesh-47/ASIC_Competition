@@ -82,6 +82,7 @@ class Splice:
         self.odrain = 0
         self.fast = 0
         self.holdoff = 64
+        self.aux_idle = 0             # register 24: AUX_OUT while stopped, and where a run starts
         self.cap_watch = 0x3210
         self.cap_prescale = 0
         self.cap_mode = 0
@@ -108,7 +109,7 @@ class Splice:
         self.cur = 0
         self.ctx = [Context() for _ in range(self.NCTX)]
         self.links = [[], []]
-        self.eng = [1] * 8 + [0] * 4
+        self.eng = [1] * 8 + [(self.aux_idle >> i) & 1 for i in range(4)]
         self.src = [0] * 8
         self.bridge = [["IDLE", 0] for _ in range(4)]
         self.out = [0] * 8
@@ -243,7 +244,7 @@ class Splice:
                     st[1] -= 1
 
     def pins(self):
-        aux = sum(self.eng[8 + i] << i for i in range(4))
+        aux = sum(self.eng[8 + i] << i for i in range(4)) if self.running else self.aux_idle & 0xF
         uo = (aux << 4) | ((1 if self.running else 0) << 3) | (self.trig << 2) | (self.irq << 1)
         return {"uo": uo, "out": sum(v << i for i, v in enumerate(self.out)), "oe": sum(v << i for i, v in enumerate(self.oe))}
 

@@ -14,6 +14,7 @@ module splice_engine #(parameter NCTX = 4) (
     input  wire        rst,        // synchronous: reset, or the host starting or stopping a run
     input  wire        start,
     input  wire [1:0]  nctx_m1,    // contexts in the round robin, less one
+    input  wire [3:0]  aux_idle,   // AUX_OUT's level at START (host register 24)
     input  wire [26:0] ctx_pc,     // start addresses of contexts 1-3, 9 bits each from bit 0
     output wire [1:0]  cur_ctx,    // the context whose slot this cycle is, for FIFO routing
 
@@ -524,7 +525,7 @@ module splice_engine #(parameter NCTX = 4) (
       halted <= 0;
       irq <= 1'b0;
       trig <= 1'b0;
-      eng <= 12'h0FF;
+      eng <= {aux_idle, 8'hFF};
       src <= 24'd0;
       for (i = 0; i < NCTX; i = i + 1) begin
         pc[i] <= 9'd0;

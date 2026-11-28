@@ -60,7 +60,7 @@ From their update email: there is no fixed weighting, and **flexibility is the m
 | `uo[1]` | IRQ (engine/host event) |
 | `uo[2]` | TRIG_OUT (fires on match / injection — scope trigger) |
 | `uo[3]` | ACTIVE / heartbeat |
-| `uo[7:4]` | AUX_OUT[3:0] — engine-drivable push-pull outputs (e.g. extra SPI CS in emulate mode). In quad host mode AUX_OUT[2:0] are host IO1–3 |
+| `uo[7:4]` | AUX_OUT[3:0] — engine-drivable push-pull outputs (e.g. extra SPI CS in emulate mode). In quad host mode AUX_OUT[2:0] are host IO1–3. While the engine is stopped they show host register 24 (0 at reset), and a run's AUX outputs start from it, so an active-low strobe set to 1 there stays inactive across STOP and START. Between power-on reset and the host's first write of register 24 they are 0 |
 | `uio[3:0]` | Lines L0–L3 = **A side** of pairs 0–3 |
 | `uio[7:4]` | Lines L4–L7 = **B side** of pairs 0–3 (partner of Lx is Lx^4) |
 
@@ -317,7 +317,9 @@ SCK is at most core/8, oversampled with 2-flop synchronizers, so the whole chip 
 
 Each FIFO holds 8 words (`SPLICE_FIFO_LOG2`, a build define; tests read the depth from STATUS after reset). With XFER, full-duplex HDLC at 1 Mbit/s each way keeps up down to SCK = core/20 with 8 words, against core/8 for the STATUS, write, read loop at any depth (`test/test_hostlink.py`).
 
-Registers: 0 contexts less one (bits 1:0), 1 open-drain lines, 2 fast pass-through lines, 3 bridge holdoff, 4 and 5 context 1's start address, 6 and 7 capture's 4 watched lines, 8 and 9 capture prescaler, 10 capture control (write bits 2:0 mode, bit 7 start, bit 6 stop; read `{active, wrapped, triggered, 0, 0, mode}`), 11 and 12 entries kept after a trigger, 13 and 14 capture write pointer (read only), 16-19 contexts 2 and 3's start addresses, 20 and 21 each context's PULL and PUSH routing, 22 link and halted flags (read only), 23 quad host mode. **`STEP` isn't built yet.**
+Registers: 0 contexts less one (bits 1:0), 1 open-drain lines, 2 fast pass-through lines, 3 bridge holdoff, 4 and 5 context 1's start address, 6 and 7 capture's 4 watched lines, 8 and 9 capture prescaler, 10 capture control (write bits 2:0 mode, bit 7 start, bit 6 stop; read `{active, wrapped, triggered, 0, 0, mode}`), 11 and 12 entries kept after a trigger, 13 and 14 capture write pointer (read only), 16-19 contexts 2 and 3's start addresses, 20 and 21 each context's PULL and PUSH routing, 22 link and halted flags (read only), 23 quad host mode, 24 AUX_OUT's idle level (bits 3:0, v2.1). **`STEP` isn't built yet.**
+
+**AUX idle level (v2.1, register 24 bits 3:0, from the stress trial's top gap):** while the engine is stopped, AUX_OUT[3:0] show the register, and START loads it as the engine's AUX state, so the first change on an AUX pin is one the program makes. While a run is going the engine owns the pins, and a new value waits for STOP and the next START. It resets to 0, which is what AUX_OUT did before, so existing programs see no change. Quad host mode still takes AUX_OUT0-2 whatever the register holds, and AUX_OUT3 shows its bit 3 while stopped. The host library has `Board.set_aux_idle()`, and the CLI `load --aux-idle`.
 
 Host software (Python): assembler, loader, CLI (`python3 -m splice_host`: setup, load, run, stop, status, reg, push, pop, capture), VCD export for PulseView. The library runs against RTL sim (cocotb) and, through a small MicroPython agent on the ETR demo board's RP2350, the real board. The agent's SPI is bit-banged because `ui[2:0]` and `uo[0]` aren't on a hardware SPI pin set. It is checked against RTL by replaying its pin activity, and hasn't run on a board.
 

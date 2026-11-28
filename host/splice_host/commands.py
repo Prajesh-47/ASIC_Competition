@@ -30,6 +30,13 @@ class Board:
         self.write_reg(20, pull)
         self.write_reg(21, push)
 
+    def set_aux_idle(self, level):
+        """AUX_OUT[3:0] while the engine is stopped, and the level a run's AUX outputs start from (register
+        24, v2.1). Set it before START, so an active-low strobe on AUX stays high across STOP and START."""
+        if not 0 <= level <= 0xF:
+            raise ValueError("the AUX idle level is 4 bits")
+        self.write_reg(24, level)
+
     def read_program(self, count, base=0):
         data = self.xfer([0x02, base >> 8, base & 0xFF] + [0] * (2 * count))
         return [data[3 + 2 * i] << 8 | data[4 + 2 * i] for i in range(count)]

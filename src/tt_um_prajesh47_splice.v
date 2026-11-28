@@ -10,6 +10,7 @@
  *   uo[0] SPI MISO  uo[1] IRQ        uo[2] TRIG_OUT   uo[3] ACTIVE/heartbeat
  *   uo[7:4] AUX_OUT[3:0]
  *   Quad host mode (register 23 bit 0): AUX_IN[2:0] and AUX_OUT[2:0] carry host IO1-3 (splice_host.v)
+ *   Register 24 bits 3:0: the AUX_OUT level while the engine is stopped, and the one a run starts from
  *   uio[3:0] lines L0-L3 (A side)    uio[7:4] lines L4-L7 (B side)
  */
 
@@ -108,12 +109,14 @@ module tt_um_prajesh47_splice (
   // 10 capture mode and control, 11 and 12 entries kept after a trigger, 13 and 14 capture write
   // pointer (read only). 16 and 17 context 2's start address, 18 and 19 context 3's, 20 where each
   // context's PULL reads from and 21 where its PUSH goes (2 bits per context, context 0 lowest:
-  // 0 host, 1 link 0, 2 link 1), 22 every context's halted bit and the links' state (read only).
+  // 0 host, 1 link 0, 2 link 1), 22 every context's halted bit and the links' state (read only),
+  // 23 quad host mode, 24 AUX_OUT's idle level.
   // Register 0 holds the number of contexts less one, so writing 1 still means two.
   reg [1:0] nctx_m1;
   reg [8:0] ctx2_pc, ctx3_pc;
   reg [7:0] pull_sel, push_sel;
   reg       host_quad;     // register 23: quad host mode
+  reg [3:0] aux_idle;      // register 24: AUX_OUT while stopped, and where a run's AUX state starts
   reg [7:0] odrain, fast, holdoff;
   reg [8:0] ctx1_pc;
   reg [15:0] cap_watch, cap_prescale;
@@ -131,6 +134,7 @@ module tt_um_prajesh47_splice (
       pull_sel <= 8'd0;
       push_sel <= 8'd0;
       host_quad <= 1'b0;
+      aux_idle <= 4'd0;
       odrain <= 8'd0;
       fast <= 8'd0;
       holdoff <= 8'd64;
@@ -161,6 +165,7 @@ module tt_um_prajesh47_splice (
         5'd20: pull_sel <= reg_wdata;
         5'd21: push_sel <= reg_wdata;
         5'd23: host_quad <= reg_wdata[0];
+        5'd24: aux_idle <= reg_wdata[3:0];
         default: ;
       endcase
     end
@@ -190,6 +195,7 @@ module tt_um_prajesh47_splice (
       5'd21: reg_rdata = push_sel;
       5'd22: reg_rdata = {l1_full, l1_empty, l0_full, l0_empty, halted_all};
       5'd23: reg_rdata = {7'd0, host_quad};
+      5'd24: reg_rdata = {4'd0, aux_idle};
       default: reg_rdata = 8'd0;
     endcase
   end
@@ -237,6 +243,7 @@ module tt_um_prajesh47_splice (
       .rst       (engine_rst),
       .start     (start && rst_n),
       .nctx_m1   (nctx_m1),
+      .aux_idle  (aux_idle),
       .ctx_pc    ({ctx3_pc, ctx2_pc, ctx1_pc}),
       .cur_ctx   (cur_ctx),
       .mem_data  (prog_dout),
@@ -396,8 +403,10 @@ module tt_um_prajesh47_splice (
   assign mem_rdata = mem_cap ? cap_dout : prog_dout;
 
   // ------------------------------------------------------------------ Status pins
+  // Stopped, AUX_OUT shows register 24, and a run's AUX state starts from it, so an active-low strobe on AUX
+  // stays inactive across STOP and START. The select comes from registers, off the fetch-to-decode path.
   reg [3:0] aux_q;
-  always @(posedge clk) aux_q <= engine_rst ? 4'd0 : eng_nx[11:8];
+  always @(posedge clk) aux_q <= (engine_rst || !running) ? aux_idle : eng_nx[11:8];
 
   // In quad host mode AUX_OUT[2:0] are host IO1-3; AUX_OUT3 stays the engine's
   assign uo_out = {aux_q[3], host_quad ? host_io : aux_q[2:0], running, trig, irq, spi_miso};
