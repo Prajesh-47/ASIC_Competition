@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="158" viewBox="0 0 960 158" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="158" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">USB low speed (1.5 Mbit/s) DATA0 packet: usb_ls_tx_code.s, NRZI and bit stuffing in the line coder</text>
+<line x1="118" y1="26" x2="118" y2="112" stroke="#d8dee4"/>
+<line x1="225.2" y1="26" x2="225.2" y2="112" stroke="#d8dee4"/>
+<line x1="332.4" y1="26" x2="332.4" y2="112" stroke="#d8dee4"/>
+<line x1="439.5" y1="26" x2="439.5" y2="112" stroke="#d8dee4"/>
+<line x1="546.7" y1="26" x2="546.7" y2="112" stroke="#d8dee4"/>
+<line x1="653.9" y1="26" x2="653.9" y2="112" stroke="#d8dee4"/>
+<line x1="761.1" y1="26" x2="761.1" y2="112" stroke="#d8dee4"/>
+<line x1="868.3" y1="26" x2="868.3" y2="112" stroke="#d8dee4"/>
+<rect x="418.1" y="27" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="418.1" y="57" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="517.1" y="27" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="517.1" y="57" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="701.1" y="27" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="701.1" y="57" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="800.1" y="27" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="800.1" y="57" width="14.1" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">D+</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 30H120.1V46H135.1V30H149.3V46H163.4V30H177.6V46H191.7V30H205.9V46H220V30H276.6V46H290.8V30H304.9V46H319.1V30H418.1V46H517.1V30H587.9V46H602V30H701.1V46H800.1V30H814.2V46H842.5V30H870.8V46H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">D-</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 5</text>
+<path d="M118 60H135.1V76H149.3V60H163.4V76H177.6V60H191.7V76H205.9V60H220V76H276.6V60H290.8V76H304.9V60H319.1V76H418.1V60H517.1V76H587.9V60H602V76H701.1V60H800.1V76H814.2V60H842.5V76H899.1V60H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="135.1" y="92" width="113.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="191.7" y="104" text-anchor="middle" font-size="11">SYNC</text>
+<rect x="248.3" y="92" width="113.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="304.9" y="104" text-anchor="middle" font-size="11">PID 0xC3</text>
+<rect x="361.5" y="92" width="127.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="425.2" y="104" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="488.8" y="92" width="127.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="552.5" y="104" text-anchor="middle" font-size="11">0x3F</text>
+<rect x="616.2" y="92" width="254.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="743.5" y="104" text-anchor="middle" font-size="11">CRC16 0xAFFF</text>
+<rect x="870.8" y="92" width="28.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="885" y="104" text-anchor="middle" font-size="11">EOP</text>
+<text x="418.1" y="124" text-anchor="start" font-size="11" font-weight="600" fill="#7d4e00">stuffed 0</text>
+<line x1="118" y1="128" x2="942" y2="128" stroke="#8c959f"/>
+<line x1="118" y1="128" x2="118" y2="132" stroke="#8c959f"/>
+<text x="118" y="143" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="225.2" y1="128" x2="225.2" y2="132" stroke="#8c959f"/>
+<text x="225.2" y="143" text-anchor="middle" font-size="10" fill="#59636e">5</text>
+<line x1="332.4" y1="128" x2="332.4" y2="132" stroke="#8c959f"/>
+<text x="332.4" y="143" text-anchor="middle" font-size="10" fill="#59636e">10</text>
+<line x1="439.5" y1="128" x2="439.5" y2="132" stroke="#8c959f"/>
+<text x="439.5" y="143" text-anchor="middle" font-size="10" fill="#59636e">15</text>
+<line x1="546.7" y1="128" x2="546.7" y2="132" stroke="#8c959f"/>
+<text x="546.7" y="143" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="653.9" y1="128" x2="653.9" y2="132" stroke="#8c959f"/>
+<text x="653.9" y="143" text-anchor="middle" font-size="10" fill="#59636e">25</text>
+<line x1="761.1" y1="128" x2="761.1" y2="132" stroke="#8c959f"/>
+<text x="761.1" y="143" text-anchor="middle" font-size="10" fill="#59636e">30</text>
+<line x1="868.3" y1="128" x2="868.3" y2="132" stroke="#8c959f"/>
+<text x="868.3" y="143" text-anchor="middle" font-size="10" fill="#59636e">35</text>
+<text x="110" y="143" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

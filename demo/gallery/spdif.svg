@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="238" viewBox="0 0 960 238" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="238" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">S/PDIF at 48 kHz: spdif_tx_code.s, biphase mark from the line coder, preambles in firmware</text>
+<text x="118" y="42" font-size="12" fill="#59636e">six subframes: one stereo frame is two</text>
+<line x1="121.9" y1="44" x2="121.9" y2="100" stroke="#d8dee4"/>
+<line x1="252" y1="44" x2="252" y2="100" stroke="#d8dee4"/>
+<line x1="382.2" y1="44" x2="382.2" y2="100" stroke="#d8dee4"/>
+<line x1="512.3" y1="44" x2="512.3" y2="100" stroke="#d8dee4"/>
+<line x1="642.4" y1="44" x2="642.4" y2="100" stroke="#d8dee4"/>
+<line x1="772.6" y1="44" x2="772.6" y2="100" stroke="#d8dee4"/>
+<line x1="902.7" y1="44" x2="902.7" y2="100" stroke="#d8dee4"/>
+<text x="110" y="61" text-anchor="end" font-size="12" font-weight="600">S/PDIF</text>
+<text x="110" y="73" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 48H121.9V48H123.2V64H126.8V48H134.1V64H136.5V48H138.8V64H145.6V48H149.8V64H151.8V48H153.9V64H156V48H158.1V64H162.2V48H164.3V64H166.4V48H170.6V64H172.7V48H174.7V64H178.9V48H183.1V64H187.2V48H189.3V64H191.4V48H195.6V64H197.6V48H199.7V64H201.8V48H203.9V64H208.1V48H212.2V64H216.4V48H218.5V64H220.5V48H224.7V64H228.9V48H231V64H233V48H237.2V64H241.4V48H245.5V64H249.7V48H253.9V64H258V48H260.1V64H262.4V48H269.7V64H274.4V48H276.8V64H281.2V48H285.4V64H287.4V48H289.5V64H293.7V48H295.8V64H297.8V48H299.9V64H302V48H304.1V64H306.2V48H310.3V64H312.4V48H314.5V64H318.7V48H322.8V64H324.9V48H327V64H329.1V48H331.2V64H333.2V48H335.3V64H339.5V48H341.6V64H343.7V48H345.7V64H347.8V48H352V64H354.1V48H356.1V64H358.2V48H360.3V64H362.4V48H364.5V64H366.6V48H368.6V64H370.7V48H372.8V64H374.9V48H377V64H379V48H381.1V64H385.3V48H389.5V64H393.6V48H395.7V64H398V48H405.3V64H412.4V48H414.7V64H416.8V48H418.9V64H420.9V48H423V64H425.1V48H427.2V64H429.3V48H431.4V64H433.4V48H437.6V64H441.8V48H445.9V64H450.1V48H452.2V64H454.3V48H456.3V64H458.4V48H460.5V64H462.6V48H464.7V64H466.8V48H470.9V64H475.1V48H479.2V64H483.4V48H485.5V64H487.6V48H489.7V64H491.7V48H493.8V64H495.9V48H498V64H500.1V48H504.2V64H508.4V48H512.6V64H516.7V48H520.9V64H525.1V48H529.2V64H533.6V48H540.9V64H545.6V48H548V64H552.4V48H554.5V64H556.5V48H560.7V64H564.9V48H569V64H573.2V48H577.4V64H581.5V48H585.7V64H589.9V48H594V64H598.2V48H602.4V64H606.5V48H610.7V64H614.8V48H619V64H623.2V48H627.3V64H631.5V48H635.7V64H639.8V48H644V64H648.2V48H650.2V64H652.3V48H656.5V64H660.7V48H664.8V64H669.2V48H676.5V64H683.6V48H685.9V64H688V48H692.1V64H696.3V48H700.5V64H704.6V48H708.8V64H713V48H717.1V64H721.3V48H725.5V64H729.6V48H733.8V64H738V48H742.1V64H746.3V48H750.4V64H754.6V48H758.8V64H762.9V48H767.1V64H771.3V48H775.4V64H779.6V48H783.8V64H787.9V48H792.1V64H796.3V48H800.4V64H805.1V48H812.4V64H817.1V48H819.4V64H823.8V48H825.9V64H828V48H830.1V64H832.2V48H834.3V64H836.3V48H838.4V64H840.5V48H842.6V64H844.7V48H846.7V64H848.8V48H850.9V64H853V48H855.1V64H857.2V48H859.2V64H861.3V48H863.4V64H865.5V48H867.6V64H869.6V48H871.7V64H873.8V48H875.9V64H878V48H880.1V64H882.1V48H884.2V64H886.3V48H888.4V64H890.5V48H892.5V64H894.6V48H896.7V64H898.8V48H900.9V64H903V48H905V64H907.1V48H909.2V64H911.3V48H913.4V64H915.5V48H917.5V64H919.6V48H923.8V64H927.9V48H932.1V64H936.3V48H938.4V64H940.7V48H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="91" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="126.8" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="136.2" y="92" text-anchor="middle" font-size="11">B</text>
+<rect x="145.6" y="80" width="116.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="204" y="92" text-anchor="middle" font-size="11">L 0x123456</text>
+<rect x="262.4" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="271.8" y="92" text-anchor="middle" font-size="11">W</text>
+<rect x="281.2" y="80" width="116.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="339.6" y="92" text-anchor="middle" font-size="11">R 0xFEDCBA</text>
+<rect x="398" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="407.4" y="92" text-anchor="middle" font-size="11">M</text>
+<rect x="416.8" y="80" width="116.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="475.2" y="92" text-anchor="middle" font-size="11">L 0x0F0F0F</text>
+<rect x="533.6" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="543" y="92" text-anchor="middle" font-size="11">W</text>
+<rect x="552.4" y="80" width="116.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="610.8" y="92" text-anchor="middle" font-size="11">R 0x800001</text>
+<rect x="669.2" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="678.6" y="92" text-anchor="middle" font-size="11">M</text>
+<rect x="688" y="80" width="117.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="746.5" y="92" text-anchor="middle" font-size="11">L 0x000000</text>
+<rect x="805.1" y="80" width="18.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="814.5" y="92" text-anchor="middle" font-size="11">W</text>
+<rect x="823.8" y="80" width="116.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="882.3" y="92" text-anchor="middle" font-size="11">R 0x7FFFFF</text>
+<line x1="118" y1="104" x2="942" y2="104" stroke="#8c959f"/>
+<line x1="121.9" y1="104" x2="121.9" y2="108" stroke="#8c959f"/>
+<text x="121.9" y="119" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="252" y1="104" x2="252" y2="108" stroke="#8c959f"/>
+<text x="252" y="119" text-anchor="middle" font-size="10" fill="#59636e">10</text>
+<line x1="382.2" y1="104" x2="382.2" y2="108" stroke="#8c959f"/>
+<text x="382.2" y="119" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="512.3" y1="104" x2="512.3" y2="108" stroke="#8c959f"/>
+<text x="512.3" y="119" text-anchor="middle" font-size="10" fill="#59636e">30</text>
+<line x1="642.4" y1="104" x2="642.4" y2="108" stroke="#8c959f"/>
+<text x="642.4" y="119" text-anchor="middle" font-size="10" fill="#59636e">40</text>
+<line x1="772.6" y1="104" x2="772.6" y2="108" stroke="#8c959f"/>
+<text x="772.6" y="119" text-anchor="middle" font-size="10" fill="#59636e">50</text>
+<line x1="902.7" y1="104" x2="902.7" y2="108" stroke="#8c959f"/>
+<text x="902.7" y="119" text-anchor="middle" font-size="10" fill="#59636e">60</text>
+<text x="110" y="119" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+<text x="118" y="146" font-size="12" fill="#59636e">zoom: the B preamble breaks the biphase rule on purpose, then data bits (8 cycles a UI)</text>
+<line x1="195.2" y1="148" x2="195.2" y2="204" stroke="#d8dee4"/>
+<line x1="324" y1="148" x2="324" y2="204" stroke="#d8dee4"/>
+<line x1="452.8" y1="148" x2="452.8" y2="204" stroke="#d8dee4"/>
+<line x1="581.5" y1="148" x2="581.5" y2="204" stroke="#d8dee4"/>
+<line x1="710.2" y1="148" x2="710.2" y2="204" stroke="#d8dee4"/>
+<line x1="839" y1="148" x2="839" y2="204" stroke="#d8dee4"/>
+<text x="110" y="165" text-anchor="end" font-size="12" font-weight="600">S/PDIF</text>
+<text x="110" y="177" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 152H195.2V152H221V168H293.1V152H437.3V168H483.6V152H530V168H663.9V152H746.3V168H787.5V152H828.7V168H869.9V152H911.1V168H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="195" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="293.1" y="184" width="370.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="478.5" y="196" text-anchor="middle" font-size="11">B</text>
+<rect x="663.9" y="184" width="278.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="803" y="196" text-anchor="middle" font-size="11">L 0x123456</text>
+<line x1="118" y1="208" x2="942" y2="208" stroke="#8c959f"/>
+<line x1="195.2" y1="208" x2="195.2" y2="212" stroke="#8c959f"/>
+<text x="195.2" y="223" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="324" y1="208" x2="324" y2="212" stroke="#8c959f"/>
+<text x="324" y="223" text-anchor="middle" font-size="10" fill="#59636e">0.5</text>
+<line x1="452.8" y1="208" x2="452.8" y2="212" stroke="#8c959f"/>
+<text x="452.8" y="223" text-anchor="middle" font-size="10" fill="#59636e">1</text>
+<line x1="581.5" y1="208" x2="581.5" y2="212" stroke="#8c959f"/>
+<text x="581.5" y="223" text-anchor="middle" font-size="10" fill="#59636e">1.5</text>
+<line x1="710.2" y1="208" x2="710.2" y2="212" stroke="#8c959f"/>
+<text x="710.2" y="223" text-anchor="middle" font-size="10" fill="#59636e">2</text>
+<line x1="839" y1="208" x2="839" y2="212" stroke="#8c959f"/>
+<text x="839" y="223" text-anchor="middle" font-size="10" fill="#59636e">2.5</text>
+<text x="110" y="223" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

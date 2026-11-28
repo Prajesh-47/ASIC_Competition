@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="240" viewBox="0 0 960 240" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="240" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">Inline I2C fault: i2c_nack.s hides the target's 3rd ACK; the controller on A sees a NACK, the target on B saw nothing odd</text>
+<line x1="118" y1="26" x2="118" y2="194" stroke="#d8dee4"/>
+<line x1="259.1" y1="26" x2="259.1" y2="194" stroke="#d8dee4"/>
+<line x1="400.2" y1="26" x2="400.2" y2="194" stroke="#d8dee4"/>
+<line x1="541.3" y1="26" x2="541.3" y2="194" stroke="#d8dee4"/>
+<line x1="682.4" y1="26" x2="682.4" y2="194" stroke="#d8dee4"/>
+<line x1="823.5" y1="26" x2="823.5" y2="194" stroke="#d8dee4"/>
+<rect x="870.3" y="57" width="28.4" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="870.3" y="139" width="28.4" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">A: SCL</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 0, controller</text>
+<path d="M118 30H136.3V46H150.5V30H164.6V46H178.7V30H192.8V46H206.9V30H221V46H235.1V30H249.2V46H263.3V30H277.4V46H291.5V30H305.7V46H319.8V30H333.9V46H348V30H362.1V46H376.2V30H390.3V46H404.4V30H418.5V46H432.6V30H446.8V46H460.9V30H475V46H489.1V30H503.2V46H517.3V30H531.4V46H545.5V30H559.6V46H573.7V30H587.8V46H602V30H616.1V46H630.2V30H644.3V46H658.4V30H672.5V46H686.6V30H700.7V46H714.8V30H728.9V46H743.1V30H757.2V46H771.3V30H785.4V46H799.5V30H813.6V46H827.7V30H841.8V46H855.9V30H870V46H884.2V30H898.3V46H912.4V30H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">A: SDA</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 1</text>
+<path d="M118 60H129.3V76H143.4V60H171.6V76H199.8V60H228.1V76H369.2V60H373V76H390.7V60H397.4V76H482V60H510.2V76H623.1V60H627V76H644.7V60H679.6V76H707.8V60H736V76H792.4V60H820.7V76H848.9V60H898.5V76H898.7V60H905.3V76H919.4V60H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">A sees</text>
+<rect x="129.3" y="92" width="7.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="136.3" y="92" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="249.2" y="104" text-anchor="middle" font-size="11">0xA0</text>
+<rect x="362.1" y="92" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="376.2" y="104" text-anchor="middle" font-size="11">A</text>
+<rect x="390.3" y="92" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="503.2" y="104" text-anchor="middle" font-size="11">0x10</text>
+<rect x="616.1" y="92" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="630.2" y="104" text-anchor="middle" font-size="11">A</text>
+<rect x="644.3" y="92" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="757.2" y="104" text-anchor="middle" font-size="11">0xA5</text>
+<rect x="870" y="92" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="884.2" y="104" text-anchor="middle" font-size="11">N</text>
+<rect x="912.4" y="92" width="7.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="110" y="125" text-anchor="end" font-size="12" font-weight="600">B: SCL</text>
+<text x="110" y="137" text-anchor="end" font-size="10" fill="#59636e">line 4, target</text>
+<path d="M118 112H136.5V128H150.6V112H164.7V128H178.8V112H193V128H207.1V112H221.2V128H235.3V112H249.4V128H263.5V112H277.6V128H291.7V112H305.8V128H319.9V112H334V128H348.2V112H362.3V128H376.4V112H390.5V128H404.6V112H418.7V128H432.8V112H446.9V128H461V112H475.1V128H489.3V112H503.4V128H517.5V112H531.6V128H545.7V112H559.8V128H573.9V112H588V128H602.1V112H616.2V128H630.3V112H644.5V128H658.6V112H672.7V128H686.8V112H700.9V128H715V112H729.1V128H743.2V112H757.3V128H771.4V112H785.6V128H799.7V112H813.8V128H827.9V112H842V128H856.1V112H870.2V128H884.3V112H898.4V128H912.5V112H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="155" text-anchor="end" font-size="12" font-weight="600">B: SDA</text>
+<text x="110" y="167" text-anchor="end" font-size="10" fill="#59636e">line 5</text>
+<path d="M118 142H129.5V158H143.6V142H171.8V158H200V142H228.2V158H390.5V142H397.5V158H482.2V142H510.4V158H644.5V142H679.7V158H708V142H736.2V158H792.6V142H820.8V158H849V142H870.3V158H898.5V142H905.5V158H919.6V142H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="185" text-anchor="end" font-size="12" font-weight="600">B sees</text>
+<rect x="129.5" y="174" width="7.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="136.5" y="174" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="249.4" y="186" text-anchor="middle" font-size="11">0xA0</text>
+<rect x="362.3" y="174" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="376.4" y="186" text-anchor="middle" font-size="11">A</text>
+<rect x="390.5" y="174" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="503.4" y="186" text-anchor="middle" font-size="11">0x10</text>
+<rect x="616.2" y="174" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="630.3" y="186" text-anchor="middle" font-size="11">A</text>
+<rect x="644.5" y="174" width="225.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="757.3" y="186" text-anchor="middle" font-size="11">0xA5</text>
+<rect x="870.2" y="174" width="28.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="884.3" y="186" text-anchor="middle" font-size="11">A</text>
+<rect x="912.5" y="174" width="7.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="898.7" y="206" text-anchor="end" font-size="11" font-weight="600" fill="#7d4e00">ACK hidden from the controller</text>
+<line x1="118" y1="210" x2="942" y2="210" stroke="#8c959f"/>
+<line x1="118" y1="210" x2="118" y2="214" stroke="#8c959f"/>
+<text x="118" y="225" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="259.1" y1="210" x2="259.1" y2="214" stroke="#8c959f"/>
+<text x="259.1" y="225" text-anchor="middle" font-size="10" fill="#59636e">50</text>
+<line x1="400.2" y1="210" x2="400.2" y2="214" stroke="#8c959f"/>
+<text x="400.2" y="225" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<line x1="541.3" y1="210" x2="541.3" y2="214" stroke="#8c959f"/>
+<text x="541.3" y="225" text-anchor="middle" font-size="10" fill="#59636e">150</text>
+<line x1="682.4" y1="210" x2="682.4" y2="214" stroke="#8c959f"/>
+<text x="682.4" y="225" text-anchor="middle" font-size="10" fill="#59636e">200</text>
+<line x1="823.5" y1="210" x2="823.5" y2="214" stroke="#8c959f"/>
+<text x="823.5" y="225" text-anchor="middle" font-size="10" fill="#59636e">250</text>
+<text x="110" y="225" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

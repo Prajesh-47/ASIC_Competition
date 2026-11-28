@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="146" viewBox="0 0 960 146" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="146" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">NMRA DCC: trial2_dcc_tx.s sends loco 3 speed 0x74, adding the preamble and the XOR check byte</text>
+<line x1="118" y1="26" x2="118" y2="112" stroke="#d8dee4"/>
+<line x1="246.1" y1="26" x2="246.1" y2="112" stroke="#d8dee4"/>
+<line x1="374.1" y1="26" x2="374.1" y2="112" stroke="#d8dee4"/>
+<line x1="502.2" y1="26" x2="502.2" y2="112" stroke="#d8dee4"/>
+<line x1="630.3" y1="26" x2="630.3" y2="112" stroke="#d8dee4"/>
+<line x1="758.3" y1="26" x2="758.3" y2="112" stroke="#d8dee4"/>
+<line x1="886.4" y1="26" x2="886.4" y2="112" stroke="#d8dee4"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">DCC</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 0</text>
+<path d="M118 30H118M118.3 30H125.7V46H133.1V30H140.6V46H148V30H155.4V46H162.8V30H170.3V46H177.7V30H185.1V46H192.6V30H200V46H207.4V30H214.8V46H222.3V30H229.7V46H237.1V30H244.5V46H252V30H259.4V46H266.8V30H274.3V46H281.7V30H289.1V46H296.5V30H304V46H311.4V30H318.8V46H326.3V30H339.1V46H351.9V30H364.7V46H377.5V30H390.3V46H403.1V30H415.9V46H428.7V30H441.5V46H454.3V30H467.1V46H479.9V30H492.7V46H505.5V30H513V46H520.4V30H527.8V46H535.3V30H548.1V46H560.9V30H573.7V46H586.5V30H593.9V46H601.3V30H608.8V46H616.2V30H623.6V46H631.1V30H643.9V46H656.7V30H664.1V46H671.5V30H684.3V46H697.1V30H709.9V46H722.7V30H735.6V46H748.4V30H761.2V46H774V30H781.4V46H788.8V30H796.3V46H803.7V30H811.1V46H818.5V30H831.4V46H844.2V30H851.6V46H859V30H866.4V46H873.9V30H881.3V46H888.7V30H896.2V46H903.6V30H911V46H918.4V30H925.9V46H933.3V30H940.7V46H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<rect x="118" y="30" width="1" height="16" fill="#0969da" fill-opacity="0.35"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">DCC n</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 1</text>
+<path d="M118 60H118.3V76H125.7V60H133.1V76H140.6V60H148V76H155.4V60H162.8V76H170.3V60H177.7V76H185.1V60H192.6V76H200V60H207.4V76H214.8V60H222.3V76H229.7V60H237.1V76H244.5V60H252V76H259.4V60H266.8V76H274.3V60H281.7V76H289.1V60H296.5V76H304V60H311.4V76H318.8V60H326.3V76H339.1V60H351.9V76H364.7V60H377.5V76H390.3V60H403.1V76H415.9V60H428.7V76H441.5V60H454.3V76H467.1V60H479.9V76H492.7V60H505.5V76H513V60H520.4V76H527.8V60H535.3V76H548.1V60H560.9V76H573.7V60H586.5V76H593.9V60H601.3V76H608.8V60H616.2V76H623.6V60H631.1V76H643.9V60H656.7V76H664.1V60H671.5V76H684.3V60H697.1V76H709.9V60H722.7V76H735.6V60H748.4V76H761.2V60H774V76H781.4V60H788.8V76H796.3V60H803.7V76H811.1V60H818.5V76H831.4V60H844.2V76H851.6V60H859V76H866.4V60H873.9V76H881.3V60H888.7V76H896.2V60H903.6V76H911V60H918.4V76H925.9V60H933.3V76H940.7V60H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="118.3" y="92" width="208" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="222.3" y="104" text-anchor="middle" font-size="11">preamble (14 ones)</text>
+<rect x="326.3" y="92" width="25.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="339.1" y="104" text-anchor="middle" font-size="11">0</text>
+<rect x="351.9" y="92" width="183.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="443.6" y="104" text-anchor="middle" font-size="11">0x03</text>
+<rect x="535.3" y="92" width="25.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="548.1" y="104" text-anchor="middle" font-size="11">0</text>
+<rect x="560.9" y="92" width="161.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="641.8" y="104" text-anchor="middle" font-size="11">0x74</text>
+<rect x="722.7" y="92" width="25.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="735.6" y="104" text-anchor="middle" font-size="11">0</text>
+<rect x="748.4" y="92" width="140.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="818.5" y="104" text-anchor="middle" font-size="11">0x77</text>
+<rect x="888.7" y="92" width="14.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<line x1="118" y1="116" x2="942" y2="116" stroke="#8c959f"/>
+<line x1="118" y1="116" x2="118" y2="120" stroke="#8c959f"/>
+<text x="118" y="131" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="246.1" y1="116" x2="246.1" y2="120" stroke="#8c959f"/>
+<text x="246.1" y="131" text-anchor="middle" font-size="10" fill="#59636e">1000</text>
+<line x1="374.1" y1="116" x2="374.1" y2="120" stroke="#8c959f"/>
+<text x="374.1" y="131" text-anchor="middle" font-size="10" fill="#59636e">2000</text>
+<line x1="502.2" y1="116" x2="502.2" y2="120" stroke="#8c959f"/>
+<text x="502.2" y="131" text-anchor="middle" font-size="10" fill="#59636e">3000</text>
+<line x1="630.3" y1="116" x2="630.3" y2="120" stroke="#8c959f"/>
+<text x="630.3" y="131" text-anchor="middle" font-size="10" fill="#59636e">4000</text>
+<line x1="758.3" y1="116" x2="758.3" y2="120" stroke="#8c959f"/>
+<text x="758.3" y="131" text-anchor="middle" font-size="10" fill="#59636e">5000</text>
+<line x1="886.4" y1="116" x2="886.4" y2="120" stroke="#8c959f"/>
+<text x="886.4" y="131" text-anchor="middle" font-size="10" fill="#59636e">6000</text>
+<text x="110" y="131" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="116" viewBox="0 0 960 116" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="116" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">DALI at 1200 bit/s: dali_controller_code.s sends QUERY (0xFF90), the gear model answers 0xA5, read by the line coder's Manchester receive</text>
+<line x1="118" y1="26" x2="118" y2="82" stroke="#d8dee4"/>
+<line x1="257.8" y1="26" x2="257.8" y2="82" stroke="#d8dee4"/>
+<line x1="397.6" y1="26" x2="397.6" y2="82" stroke="#d8dee4"/>
+<line x1="537.5" y1="26" x2="537.5" y2="82" stroke="#d8dee4"/>
+<line x1="677.3" y1="26" x2="677.3" y2="82" stroke="#d8dee4"/>
+<line x1="817.1" y1="26" x2="817.1" y2="82" stroke="#d8dee4"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">DALI</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 4, open drain</text>
+<path d="M118 30H129.7V46H141.3V30H153V46H164.6V30H176.3V46H187.9V30H199.6V46H211.2V30H222.9V46H234.5V30H246.2V46H257.8V30H269.5V46H281.1V30H292.8V46H304.4V30H316.1V46H327.7V30H339.4V46H351V30H374.3V46H386V30H397.6V46H420.9V30H444.2V46H455.9V30H467.6V46H479.2V30H490.9V46H502.5V30H514.2V46H525.8V30H721.6V46H733.2V30H744.9V46H756.5V30H779.8V46H803.1V30H826.4V46H838.1V30H849.7V46H873V30H896.3V46H919.6V30H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">decoded</text>
+<rect x="129.7" y="62" width="396.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="327.7" y="74" text-anchor="middle" font-size="11">forward 0xFF90</text>
+<rect x="721.6" y="62" width="209.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="826.4" y="74" text-anchor="middle" font-size="11">backward (gear) 0xA5</text>
+<line x1="118" y1="86" x2="942" y2="86" stroke="#8c959f"/>
+<line x1="118" y1="86" x2="118" y2="90" stroke="#8c959f"/>
+<text x="118" y="101" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="257.8" y1="86" x2="257.8" y2="90" stroke="#8c959f"/>
+<text x="257.8" y="101" text-anchor="middle" font-size="10" fill="#59636e">5</text>
+<line x1="397.6" y1="86" x2="397.6" y2="90" stroke="#8c959f"/>
+<text x="397.6" y="101" text-anchor="middle" font-size="10" fill="#59636e">10</text>
+<line x1="537.5" y1="86" x2="537.5" y2="90" stroke="#8c959f"/>
+<text x="537.5" y="101" text-anchor="middle" font-size="10" fill="#59636e">15</text>
+<line x1="677.3" y1="86" x2="677.3" y2="90" stroke="#8c959f"/>
+<text x="677.3" y="101" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="817.1" y1="86" x2="817.1" y2="90" stroke="#8c959f"/>
+<text x="817.1" y="101" text-anchor="middle" font-size="10" fill="#59636e">25</text>
+<text x="110" y="101" text-anchor="end" font-size="10" fill="#59636e">ms</text>
+</svg>

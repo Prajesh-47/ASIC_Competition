@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="228" viewBox="0 0 960 228" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="228" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">SPI mode 0 at 1 MHz: spi_master.s, full duplex, with a target model answering on MISO</text>
+<line x1="118" y1="26" x2="118" y2="194" stroke="#d8dee4"/>
+<line x1="362.7" y1="26" x2="362.7" y2="194" stroke="#d8dee4"/>
+<line x1="607.3" y1="26" x2="607.3" y2="194" stroke="#d8dee4"/>
+<line x1="852" y1="26" x2="852" y2="194" stroke="#d8dee4"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">CS</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 6</text>
+<path d="M118 30H124.9V46H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">SCK</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 60H120.9V76H176.7V60H201.2V76H225.6V60H250.1V76H274.6V60H299V76H323.5V60H348V76H372.4V60H396.9V76H421.4V60H445.8V76H470.3V60H494.8V76H519.2V60H543.7V76H568.2V60H592.6V76H617.1V60H641.6V76H666V60H690.5V76H715V60H739.4V76H763.9V60H788.4V76H812.8V60H837.3V76H861.8V60H886.2V76H910.7V60H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">MOSI</text>
+<text x="110" y="115" text-anchor="end" font-size="10" fill="#59636e">line 5</text>
+<path d="M118 90H201.2V106H250.1V90H299V106H396.9V90H445.8V106H494.8V90H543.7V106H641.6V90H837.3V106H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="133" text-anchor="end" font-size="12" font-weight="600">MOSI</text>
+<rect x="176.7" y="122" width="367" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="360.2" y="134" text-anchor="middle" font-size="11">0xA5</text>
+<rect x="568.2" y="122" width="343.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="739.9" y="134" text-anchor="middle" font-size="11">0x3C</text>
+<text x="110" y="155" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<text x="110" y="167" text-anchor="end" font-size="10" fill="#59636e">line 7, target</text>
+<path d="M118 142H125.8V158H202.2V142H251.1V158H300V142H397.9V158H446.8V142H495.7V158H544.7V142H642.5V158H838.3V142H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="185" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<rect x="176.7" y="174" width="367" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="360.2" y="186" text-anchor="middle" font-size="11">0x5A</text>
+<rect x="568.2" y="174" width="343.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="739.9" y="186" text-anchor="middle" font-size="11">0xC3</text>
+<line x1="118" y1="198" x2="942" y2="198" stroke="#8c959f"/>
+<line x1="118" y1="198" x2="118" y2="202" stroke="#8c959f"/>
+<text x="118" y="213" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="362.7" y1="198" x2="362.7" y2="202" stroke="#8c959f"/>
+<text x="362.7" y="213" text-anchor="middle" font-size="10" fill="#59636e">5</text>
+<line x1="607.3" y1="198" x2="607.3" y2="202" stroke="#8c959f"/>
+<text x="607.3" y="213" text-anchor="middle" font-size="10" fill="#59636e">10</text>
+<line x1="852" y1="198" x2="852" y2="202" stroke="#8c959f"/>
+<text x="852" y="213" text-anchor="middle" font-size="10" fill="#59636e">15</text>
+<text x="110" y="213" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>
