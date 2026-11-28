@@ -177,6 +177,7 @@ word per byte.
 | 12 | NAND: **AUX_OUT is 0 at reset and while stopped, so WE# and RE# are asserted until the first instruction**: the target sees one stray WE# pulse at START | Hardware behaviour | The target's "WE# rose with IO not driven" |
 | 13 | Bench: a per-clock Python callback ran at 94 cycles a second on the loaded host (the first ISO test took 3.3 hours). Rewrote the device models and the RTL bench to be event-driven: 5,000 cycles a second | Test infrastructure | Wall clock |
 | 14 | Bench: `get_sim_time` is a float on cocotb 2, so cycle numbers indexed lists as floats | Test infrastructure | First event-driven RTL run |
+| 15 | NAND test: the filter for bug 12's stray pulse assumed it came in the first 8 cycles; on RTL it comes at START, after the SPI setup | Test | First NAND run on RTL |
 
 The event-driven models are exact, not approximate: the golden-model bench can call them the same sparse way
 (`ModelBench(..., sparse=True)`) and every scenario gives the same results as calling them every cycle.
@@ -219,7 +220,24 @@ shared wire trivial; and the links made a three-context interposer that needs no
 
 `cd test && make COCOTB_TEST_MODULES=test_stress_wild`, 7 tests:
 
-RTL_STATUS_TABLE
+Run 2026-11-28 on this branch (two runs: the first six together, then the NAND test, which was written
+during the first run). Simulated time and wall time on a host shared with about ten other simulations:
+
+| Test | Result | Simulated | Wall |
+|---|---|---:|---:|
+| `test_iso7816_direct_session` | PASS | 22.5 ms | 281 s |
+| `test_iso7816_inverse_with_errors` | PASS | 22.6 ms | 299 s |
+| `test_iso7816_failures` | PASS | 34.9 ms | 471 s |
+| `test_modbus_inline_forces_a_register` | PASS | 24.9 ms | 237 s |
+| `test_modbus_inline_keeps_errors` | PASS | 57.7 ms | 542 s |
+| `test_modbus_inline_19200_gaps` | PASS | 75.3 ms | 677 s |
+| `test_onfi_nand_mode0` | PASS | 3.1 ms | 15 s |
+
+**7 of 7 pass.** The NAND test failed once first: its filter for the stray WE# pulse at START assumed the
+pulse came in the first few cycles, as on the golden model, but on RTL AUX_OUT sits at 0 through the whole
+SPI setup before START, so the rise came at cycle 86. The filter now drops exactly the first WE# rise of
+the run and the test asserts that it happened, so the hardware behaviour stays visible. Every scenario
+also passes on the golden model, both calling the devices every cycle and sparsely.
 
 ## Not done
 

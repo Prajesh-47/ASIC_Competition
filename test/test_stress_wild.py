@@ -1267,6 +1267,8 @@ class Nand:
                 self.check(t, "ale", "ale", "tALS")
             if oe != 0xFF:
                 self.err(t, f"WE# rose with IO not driven (oe {oe:#04x})")
+                if "we_rise" not in self.last or self.last["we_rise"] < 0:
+                    self.startup = self.errors[-1]  # the first WE# rise of the run
             self.check(t, "io", "io", "tDS")
             self.check(t, "io", "oe", "tDS")
             self.last["we_rise"] = t
@@ -1496,8 +1498,7 @@ async def nand_session(bench, nand):
 def nand_errors(nand):
     """Every timing or protocol error, less the one stray WE# pulse at START: AUX_OUT reads 0 at reset and
     while stopped, so the active-low WE# and RE# on it are asserted until the firmware's first instruction."""
-    rest = [e for e in nand.errors if not (int(e.split(":")[0].split()[1]) < 8 and "not driven" in e)]
-    return rest
+    return [e for e in nand.errors if e != getattr(nand, "startup", None)]
 
 
 @cocotb_test()
@@ -1509,3 +1510,4 @@ async def test_onfi_nand_mode0(dut):
     nand = Nand(bad_blocks={5})
     await on_rtl(dut, firmware("stress_w_onfi_nand.s"), nand, lambda b: nand_session(b, nand))
     assert not nand_errors(nand), nand_errors(nand)[:5]
+    assert getattr(nand, "startup", None), "expected the stray WE# pulse at START (AUX_OUT is 0 when stopped)"
