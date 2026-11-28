@@ -86,7 +86,7 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 | `TCAP` saturates at 1.31 ms | 2 of 4 | A prescaler field on the capture counter | Yes |
 | `CALL` is one level | 2 of 4 | A second return address per context | Yes |
 | No shift of `SR` by n | 2 of 4 | A shift-by-n instruction | Yes |
-| Timing constants change with the number of contexts | 2 of 4 | Assembler: a built-in `NCTX` name and `delay` that divides by it | No |
+| Timing constants change with the number of contexts | 2 of 4 | **Built** (branch `explore/v21-nctx`, awaiting the author): `NCTX` from the `.ctx` lines, and `delay n cycles`, refused unless whole slots | No |
 | Name clashes when two programs share an image | 2 of 4 | **Done:** errors for a second label or `.equ`; later, local names per file | No |
 | Manchester and biphase receive | (found by the explorer) | **Adopted** from `explore/isa-code-rx`: +0.2% area | Yes |
 
