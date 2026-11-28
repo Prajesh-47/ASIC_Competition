@@ -1,0 +1,370 @@
+# SPDX-FileCopyrightText: © 2026 Prajesh-47
+# SPDX-License-Identifier: Apache-2.0
+#
+# Stress trial (lab/explore/stress-pool.md): the protocol candidates that trials 1 and 2 didn't use, hardest
+# first, in firmware only on the v2.1 chip, with no RTL, ISA or assembler change. Every device model and
+# checker here is written from the protocol's sources, quoted at the top of each section, not from the
+# firmware. Kept out of the default run: make COCOTB_TEST_MODULES=test_stress_pool
+
+import zlib
+
+import cocotb
+from cocotb.triggers import Edge, First
+
+from test import assemble, firmware_path, load_program, reset, start, stop, write_reg
+from test_trial2 import Host, LineLog, clear_contexts, cycles_now, pad, play, set_two, wait_cycles
+
+CYCLE_NS = 20
+
+
+def source(name):
+    with open(firmware_path(name), encoding="utf-8") as f:
+        return f.read()
+
+
+async def run_image(dut, prog, nctx=1, pull=0, push=0, odrain=0):
+    await stop(dut)
+    await load_program(dut, prog.words)
+    await write_reg(dut, 1, odrain)
+    await set_two(dut, prog, pull_sel=pull, push_sel=push, nctx=nctx)
+    await start(dut)
+
+
+def wire_edges(changes, idle=0):
+    """Level changes on the wire from (cycle, level or None for not driven) pad records: an undriven line
+    sits at `idle`, so starting or stopping to drive at that level is not an edge."""
+    out, level = [], idle
+    for t, v in changes:
+        v = idle if v is None else v
+        if v != level:
+            out.append((t, v))
+            level = v
+    return out
+
+
+# ------------------------------------------------------------------ USB Power Delivery, BMC
+# From the STM32G4 reference manual's UCPD chapter (RM0440, ch. 46, read for this trial): ordered sets
+# SOP = Sync-1 Sync-1 Sync-1 Sync-2, SOP' = S1 S1 S3 S3, SOP'' = S1 S3 S1 S3, Hard Reset = RST-1 x3 RST-2,
+# Cable Reset = RST-1 Sync-1 RST-1 Sync-3; a receiver accepts an ordered set with any 3 of its 4 K-codes
+# right. 4b5b: 0-F = 11110 01001 10100 10101 01010 01011 01110 01111 10010 10011 10110 10111 11010 11011
+# 11100 11101, Sync-1 11000, Sync-2 10001, Sync-3 00110, RST-1 00111, RST-2 11001, EOP 01101, written bit 4
+# first and sent bit 0 first; K-code 1 first, and the low half of a wider field first. Bits are biphase-mark
+# coded. A good message leaves the CRC-32 receiver residual constant.
+# From the USB PD specification (from memory, not re-read for this trial): 300 kbit/s +-10% (270-330),
+# preamble of 64 alternating bits starting with 0, CRC-32 as IEEE 802.3 over the header and data objects,
+# sent least significant bit first, then EOP. The line idles low and ends low after the last edge.
+PD_DATA = [0b11110, 0b01001, 0b10100, 0b10101, 0b01010, 0b01011, 0b01110, 0b01111,
+           0b10010, 0b10011, 0b10110, 0b10111, 0b11010, 0b11011, 0b11100, 0b11101]
+PD_K = {"S1": 0b11000, "S2": 0b10001, "S3": 0b00110, "R1": 0b00111, "R2": 0b11001, "EOP": 0b01101}
+PD_SETS = [("S1", "S1", "S1", "S2"), ("S1", "S1", "S3", "S3"), ("S1", "S3", "S1", "S3"),
+           ("R1", "R1", "R1", "R2"), ("R1", "S1", "R1", "S3")]
+PD_UI = 166  # cycles a bit at 301 kbit/s
+
+
+def pd_symbol_bits(code):
+    return [(code >> k) & 1 for k in range(5)]
+
+
+def pd_message_bits(kind, words=(), crc_flip=0, os_codes=None, tail=None):
+    """Bits on the wire, in order: preamble, ordered set, payload nibbles low first, CRC-32, EOP."""
+    bits = [k & 1 for k in range(64)]
+    for name in os_codes or PD_SETS[kind]:
+        bits += pd_symbol_bits(PD_K[name] if isinstance(name, str) else name)
+    if kind >= 3:
+        return bits
+    data = b"".join(w.to_bytes(2, "little") for w in words)
+    crc = zlib.crc32(data) ^ crc_flip
+    nibbles = [(b >> s) & 15 for b in data + crc.to_bytes(4, "little") for s in (0, 4)]
+    for n in nibbles:
+        bits += pd_symbol_bits(PD_DATA[n])
+    for code in tail if tail is not None else [PD_K["EOP"]]:
+        bits += pd_symbol_bits(code)
+    return bits
+
+
+def bmc_edges(bits, ui=PD_UI, start=1000, jitter=None):
+    """Biphase-mark: a change at every bit's start, a second one mid-bit for a 1. The line idles low, and if
+    the last bit leaves it high it goes low one bit time later. Returns [(cycle, level)], ending low."""
+    out, t, level = [], start, 0
+    for k, b in enumerate(bits):
+        j = jitter(k) if jitter else 0
+        level ^= 1
+        out.append((round(t + j), level))
+        if b:
+            level ^= 1
+            out.append((round(t + ui / 2 + j), level))
+        t += ui
+    if level:
+        out.append((round(t), 0))
+    return out
+
+
+def bmc_decode(edges, lo=270e3, hi=330e3, tol=0.05):
+    """Bits from a BMC line's edges, checking that every interval is half a bit or a whole one (+-tol) at a
+    bit rate in [lo, hi] measured on the preamble's first 16 bits. After the last edge the line is held, so
+    a lone half interval at the end is a 1's first half, and the last edge starts one more bit (a 0, or the
+    trailing edge that brings the line low): the message parser stops at EOP and ignores it."""
+    times = [t for t, _ in edges]
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    ui = sum(gaps[:24]) / 16  # 16 bits of 0101...: 8 whole and 16 halves
+    rate = 50e6 / ui
+    assert lo <= rate <= hi, f"bit rate {rate:.0f}"
+    bits, k = [], 0
+    while k < len(gaps):
+        g = gaps[k]
+        if abs(g - ui) <= tol * ui:
+            bits.append(0)
+            k += 1
+        elif abs(g - ui / 2) <= tol * ui and (k + 1 == len(gaps) or abs(gaps[k + 1] - ui / 2) <= tol * ui):
+            bits.append(1)
+            k += 2
+        else:
+            raise AssertionError(f"interval {g} cycles at edge {k} (bit {len(bits)}, ui {ui:.1f})")
+    if k == len(gaps):  # the last edge began a bit
+        bits.append(0)
+    return bits, ui
+
+
+def pd_parse_bits(bits):
+    """(kind, words, crc_ok) from a whole message's bits, as a receiver built from the spec reads them."""
+    assert bits[:64] == [k & 1 for k in range(64)], f"preamble {bits[:64]}"
+    syms = [sum(b << k for k, b in enumerate(bits[i:i + 5])) for i in range(64, len(bits) - 4, 5)]
+    names = {v: k for k, v in PD_K.items()}
+    os_ = tuple(names.get(s, "?") for s in syms[:4])
+    kind = PD_SETS.index(os_)
+    if kind >= 3:
+        assert len(bits) - 84 <= 1, f"{len(bits) - 84} bits after a reset's ordered set"
+        return kind, [], None
+    assert PD_K["EOP"] in syms[4:], syms
+    syms = syms[:syms.index(PD_K["EOP"], 4) + 1]
+    assert len(bits) - 64 - 5 * len(syms) <= 1, f"{len(bits) - 64 - 5 * len(syms)} bits after EOP"
+    assert syms[-1] == PD_K["EOP"], syms
+    nibbles = [PD_DATA.index(s) for s in syms[4:-1]]
+    data = bytes(nibbles[i] | nibbles[i + 1] << 4 for i in range(0, len(nibbles), 2))
+    body, crc = data[:-4], int.from_bytes(data[-4:], "little")
+    words = [int.from_bytes(body[i:i + 2], "little") for i in range(0, len(body), 2)]
+    return kind, words, zlib.crc32(body) == crc
+
+
+def pd_rx_parse(words):
+    """The receiver firmware's host words, by the format in its header: [(kind, payload, status)]."""
+    out, cur = [], None
+    for w in words:
+        if w < 0x100:
+            assert cur is not None, f"payload byte {w:#x} outside a message: {words}"
+            cur[1].append(w)
+        elif w & 0xFF0F == 0xB000:
+            cur = [(w >> 4) & 15, []]
+            if cur[0] >= 3:
+                out.append((cur[0], [], None))
+                cur = None
+        else:
+            kind, data = cur if cur else (None, [])
+            if w in (0xA000, 0xC000):
+                body = data[:-4]
+                data = [body[i] | body[i + 1] << 8 for i in range(0, len(body) - 1, 2)]
+            out.append((kind, data, w))
+            cur = None
+    return out
+
+
+PD_ROUTES_RX = dict(pull=4, push=1)   # context 0 pushes to link 0; context 1 pulls from it
+PD_ROUTES_TX = dict(pull=1, push=4)   # context 1 pushes to link 0; context 0 pulls from it
+
+
+def pd_tx_host(kind, words=()):
+    return [kind] + ([len(words)] + list(words) if kind < 3 else [])
+
+
+async def pd_tx_capture(dut, messages, cycles):
+    prog = assemble(source("stress_pd_tx.s"))
+    await run_image(dut, prog, nctx=2, **PD_ROUTES_TX)
+    log = PadLog(dut, 0)
+    host = Host(dut)
+    await host.exchange()
+    for m in messages:
+        await host.send(m)
+    await wait_cycles(cycles)
+    log.close()
+    await clear_contexts(dut)
+    return log
+
+
+def pd_split(edges, quiet=400):
+    """Messages: runs of edges separated by more than `quiet` cycles of no change."""
+    out, cur = [], []
+    for e in edges:
+        if cur and e[0] - cur[-1][0] > quiet:
+            out.append(cur)
+            cur = []
+        cur.append(e)
+    return out + ([cur] if cur else [])
+
+
+def pd_check_tx(changes):
+    """Decodes every message on a transmitter's pad records [(cycle, level or None)], checking that the line
+    ends low, is let go within tEndDriveBMC (23 us) of the last edge, and stays quiet tInterFrameGap
+    (25 us) before the next message."""
+    edges = wire_edges(changes)
+    releases = [t for (t, v), (_, prev) in zip(changes[1:], changes) if v is None and prev is not None]
+    got, chunks = [], pd_split(edges)
+    for k, chunk in enumerate(chunks):
+        assert chunk[-1][1] == 0, f"message {k} ends high"
+        rel = [t for t in releases if t >= chunk[-1][0]]
+        assert rel and rel[0] - chunk[-1][0] <= 23e-6 * 50e6, f"message {k} not let go: {rel[:1]}"
+        if k + 1 < len(chunks):
+            assert chunks[k + 1][0][0] - chunk[-1][0] >= 25e-6 * 50e6, f"inter-frame gap after message {k}"
+        bits, _ = bmc_decode(chunk)
+        got.append(pd_parse_bits(bits))
+    return got
+
+
+class PadLog:
+    """Every change of a line's pad, as (cycle, level), or (cycle, None) while the chip doesn't drive it."""
+
+    def __init__(self, dut, line):
+        self.dut, self.line, self.changes = dut, line, []
+        self.task = cocotb.start_soon(self.watch())
+
+    async def watch(self):
+        while True:
+            out, oe = int(self.dut.uio_out.value), int(self.dut.uio_oe.value)
+            v = (out >> self.line) & 1 if (oe >> self.line) & 1 else None
+            if not self.changes or self.changes[-1][1] != v:
+                self.changes.append((cycles_now(), v))
+            await First(Edge(self.dut.uio_out), Edge(self.dut.uio_oe))
+
+    def close(self):
+        self.task.cancel()
+
+
+PD_TX_MSGS = [(0, [0x0041]), (1, [0x1042, 0x2C91, 0x1304]), (3, []), (2, [0xFFFF, 0x0000, 0xA5C3])]
+
+
+@cocotb.test()
+async def test_pd_tx_messages(dut):
+    """A header-only SOP message, a Request with one data object on SOP', a Hard Reset, and SOP'' with
+    awkward data: BMC timing to 5% at 270-330 kbit/s, the preamble, ordered set, 4b5b payload and CRC-32 by
+    zlib, EOP, the line low and let go after, and the inter-frame gap."""
+    await reset(dut)
+    log = await pd_tx_capture(dut, [pd_tx_host(k, w) for k, w in PD_TX_MSGS], 110000)
+    got = pd_check_tx(log.changes)
+    assert got == [(k, w, None if k >= 3 else True) for k, w in PD_TX_MSGS], got
+
+
+async def pd_receive(dut, edges, cycles):
+    prog = assemble(source("stress_pd_rx.s"))
+    await run_image(dut, prog, nctx=2, **PD_ROUTES_RX)
+    dut.uio_in.value = 0xEF  # CC idles low
+    host = Host(dut)
+    await host.exchange()
+    player = cocotb.start_soon(play(dut, edges, [4], base=0xEF))
+    await host.poll_for(cycles, poll=3000)
+    await player
+    await host.exchange()
+    await clear_contexts(dut)
+    return pd_rx_parse(host.got), host.got
+
+
+def pd_stream(messages, ui=PD_UI, gap=3000, jitter=None):
+    """Line edges for [(kind, words, options for pd_message_bits)], `gap` cycles apart."""
+    edges, t = [], 1000
+    for kind, words, *opts in messages:
+        e = bmc_edges(pd_message_bits(kind, words, **(opts[0] if opts else {})), ui=ui, start=t, jitter=jitter)
+        edges += e
+        t = e[-1][0] + gap
+    return edges
+
+
+@cocotb.test()
+async def test_pd_rx_messages(dut):
+    """SOP, SOP' and SOP'' messages, a Hard Reset and a Cable Reset at 301 kbit/s: the ordered set, the
+    payload, and the CRC-32 residual."""
+    await reset(dut)
+    msgs = [(0, [0x0041]), (1, [0x1042, 0x2C91, 0x1304]), (3, []), (2, [0xFFFF, 0x0000, 0xA5C3]), (4, [])]
+    edges = pd_stream(msgs)
+    got, raw = await pd_receive(dut, edges, edges[-1][0] + 3000)
+    assert got == [(k, w, 0xA000 if k < 3 else None) for k, w in msgs], [hex(w) for w in raw]
+
+
+@cocotb.test()
+async def test_pd_rx_rate_and_jitter(dut):
+    """At 270 and 330 kbit/s (the spec's limits) with every edge moved up to 5 cycles (100 ns) either way."""
+    await reset(dut)
+    import random
+    rng = random.Random(7)
+    msgs = [(0, [0x1161, 0x2C91, 0x0104]), (0, [0x0041])]
+    for ui in (50e6 / 270e3, 50e6 / 330e3):
+        edges = pd_stream(msgs, ui=ui, jitter=lambda k: rng.randint(-5, 5))
+        got, raw = await pd_receive(dut, edges, edges[-1][0] + 3000)
+        assert got == [(k, w, 0xA000) for k, w in msgs], (ui, [hex(w) for w in raw])
+
+
+@cocotb.test()
+async def test_pd_rx_errors_and_three_of_four(dut):
+    """A flipped CRC bit, an ordered set with one K-code wrong (accepted: 3 of 4), one with two wrong
+    (rejected), an invalid 5b code in the payload, and a message cut off before EOP; then a good one."""
+    await reset(dut)
+    good = [0x0041]
+    msgs = [(0, good, dict(crc_flip=1 << 9)),
+            (0, good, dict(os_codes=["S1", "S1", 0b00000, "S2"])),
+            (1, good, dict(os_codes=["S3", "S1", "S3", "S3"])),
+            (0, good, dict(os_codes=["S1", "S2", "S2", "S2"])),
+            (0, good, dict(tail=[0b11111, PD_K["EOP"]])),
+            (0, good, dict(tail=[])),
+            (0, [0x1234])]
+    edges = pd_stream(msgs)
+    got, raw = await pd_receive(dut, edges, edges[-1][0] + 3000)
+    assert [s for _, _, s in got] == [0xC000, 0xA000, 0xA000, 0xE400, 0xE100, 0xE200, 0xA000], \
+        [hex(w) for w in raw]
+    assert [k for k, _, _ in got] == [0, 0, 1, None, 0, 0, 0], got
+    assert got[1][1] == good and got[2][1] == good and got[6][1] == [0x1234], got
+
+
+def namespaced(text, suffix):
+    """A program's text with every label and .equ name it defines renamed, so two programs can share one
+    image. The assembler has no local labels or scopes (trial 2's gap 12)."""
+    import re
+    names = set(re.findall(r"^\s*(\w+):", text, re.M)) | set(re.findall(r"^\s*\.equ\s+(\w+)", text, re.M))
+    out = []
+    for line in text.splitlines():
+        code, sep, comment = line.partition(";")
+        code = re.sub(r"\b(\w+)\b", lambda m: m.group(1) + suffix if m.group(1) in names else m.group(1), code)
+        out.append(code + sep + comment)
+    return "\n".join(out)
+
+
+def pd_loopback_image():
+    """Transmitter in contexts 0 and 1, receiver in 2 and 3."""
+    tx = source("stress_pd_tx.s")
+    rx = namespaced(source("stress_pd_rx.s"), "_rx").replace(".ctx1", ".ctx3")
+    return assemble(tx + "\n.ctx2 rx_image\nrx_image:\n" + rx)
+
+
+@cocotb.test()
+async def test_pd_loopback_four_contexts(dut):
+    """Transmitter and receiver at once, in all four contexts, CC wired from line 0 to line 4. Routes:
+    context 1 pulls from the host and feeds context 0 through link 0; context 2 feeds context 3 through
+    link 1, and context 3 pushes to the host."""
+    await reset(dut)
+    prog = pd_loopback_image()
+    await run_image(dut, prog, nctx=4, pull=1 | 2 << 6, push=1 << 2 | 2 << 4)
+    dut.uio_in.value = 0xEF
+
+    async def wire():
+        while True:
+            await Edge(dut.uio_out)
+            v = pad(int(dut.uio_out.value), int(dut.uio_oe.value), 0, idle=0)
+            dut.uio_in.value = int(dut.uio_in.value) & ~0x10 | v << 4
+
+    task = cocotb.start_soon(wire())
+    host = Host(dut)
+    await host.exchange()
+    for k, w in PD_TX_MSGS:
+        await host.send(pd_tx_host(k, w))
+    await host.poll_for(110000, poll=3000)
+    await host.exchange()
+    task.cancel()
+    await clear_contexts(dut)
+    got = pd_rx_parse(host.got)
+    assert got == [(k, w, 0xA000 if k < 3 else None) for k, w in PD_TX_MSGS], [hex(w) for w in host.got]
