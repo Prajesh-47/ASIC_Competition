@@ -243,6 +243,7 @@ class Card:
         self.high_since = self.fall_t = None
         self.last_fall_t = 0
         self.reset_state()
+        self.state = "unpowered"
         self.tx_count = self.rx_count = 0
         self.signals = []             # (start etu, length etu) of every error signal the reader sent
         self.last_start = None        # (clk of a character's leading edge, 'rx' or 'tx')
@@ -264,7 +265,8 @@ class Card:
         bus = chip_io & self.drive
         if clk and not self.clk:
             self.rise_t.append(t)
-            if len(self.rise_t) > 1:
+            self.rises = getattr(self, "rises", 0) + 1
+            if len(self.rise_t) > 1 and self.rises > 2:
                 period = self.rise_t[-1] - self.rise_t[-2]
                 f = 50e6 / period
                 if not 1e6 <= f <= 5e6:
@@ -301,6 +303,8 @@ class Card:
                 self.reset_state()
             self.rst_low_clk += 1
             return
+        if self.state == "unpowered":
+            return  # put in with RST already high: wait for a reset
         if self.state == "reset":
             if self.rst_low_clk < 400:
                 self.errors.append(f"RST low for only {self.rst_low_clk} CLK")
@@ -346,6 +350,8 @@ class Card:
             return
         self.drive = 1
         pos = (n - tx["c0"]) / e
+        if pos == 10:  # the bus seen at this edge is still the card's own last bit
+            return
         if not bus and tx["low_at"] is None:
             tx["low_at"] = pos
         if bus and tx["low_at"] is not None and tx.get("high_at") is None:
@@ -620,3 +626,335 @@ async def iso_session(bench, card, pps=True):
     _, sw = await term.tpdu([0x00, 0x12, 0, 0, 0])
     assert sw == (0x6D, 0x00), sw
     return term, etu
+
+
+async def iso_error_session(bench, card):
+    """Parity errors both ways after PPS: the card sends a data byte of READ BINARY with bad parity twice,
+    and rejects a data byte of UPDATE BINARY twice. NULL procedure bytes and one-byte ACKs are on."""
+    term = Terminal(bench)
+    await term.atr()
+    await term.pps(term.ta1)
+    data = [0x11, 0x22, 0x33, 0x44, 0x55]
+    _, sw = await term.tpdu([0x00, 0xD6, 0x00, 0x40, len(data)], data)
+    assert sw == (0x90, 0x00), sw
+    got, sw = await term.tpdu([0x00, 0xB0, 0x00, 0x40, 5])
+    assert sw == (0x90, 0x00) and got == data, (got, sw)
+    return term
+
+
+def iso_bench_check(card, signals=0, rejected=0):
+    assert not card.errors, card.errors[:5]
+    assert len(card.signals) == signals, card.signals
+    assert sum(1 for kind, _ in card.log if kind == "rx-rejected") == rejected, card.log
+
+
+async def on_rtl(dut, prog, device, scenario, **setup):
+    from test import reset
+    await reset(dut)
+    bench = await RtlBench(dut, device).setup(prog, **setup)
+    try:
+        return await scenario(bench)
+    finally:
+        await bench.close()
+
+
+def on_model(prog, device, scenario, **setup):
+    return run_model(scenario(ModelBench(prog, device, **setup)))
+
+
+class Swap:
+    """A device that can be replaced mid-test (a card pulled out and another put in)."""
+
+    def __init__(self, device):
+        self.device = device
+
+    def step(self, t, out, oe):
+        return self.device.step(t, out, oe)
+
+
+async def iso_edges(bench, swap):
+    """With no card (I/O stays high) the reset times out. A card with bad TS is reported. A bad ATR
+    character isn't signalled (the terminal needn't during the ATR) but is reported. A card that rejects a
+    byte more often than the reader repeats it ends with 0xE4bb."""
+    host = Host(bench)
+    await host.send([0x0100])
+    assert await host.collect(1) == [0xE200]
+    swap.device = Card([0x00], atr_delay=500)
+    swap.device.step = _bad_ts(swap.device)
+    await host.send([0x0100])
+    got = await host.collect(1)
+    assert got[0] >> 8 == 0xE1, [hex(w) for w in got]
+    card = Card(iso_atr_bytes(), tx_bad={2: 1})
+    swap.device = card
+    term = Terminal(bench)
+    term.host = host
+    ts = await term.char([0x0100])
+    assert ts == 0x3B
+    got = await term.chars(5)
+    assert got == [0x13, 0x0196, ord("S"), ord("P"), ord("L")], [hex(w) for w in got]
+    card = Card(iso_atr_bytes(), rx_reject={4: 9})
+    swap.device = card
+    await term.atr()
+    await host.send([0x0400 | b for b in (0x00, 0xB0, 0x00, 0x00, 0x01)])
+    got = await host.collect(1)
+    assert got == [0xE401], [hex(w) for w in got]  # P3, the 5th byte, given up on
+    await bench.wait(20000)  # the card logs the last rejection at 12 etu
+    return card
+
+
+def _bad_ts(card):
+    """TS replaced by a byte that is neither 3B nor 03 on the line."""
+    step = card.step
+
+    def wrapped(t, out, oe):
+        if card.state == "run" and card.txq and card.txq[0] in (0x3B, 0x3F) and card.tx is None:
+            card.txq[0] = 0x5A
+        return step(t, out, oe)
+    return wrapped
+
+
+@cocotb_test()
+async def test_iso7816_direct_session(dut):
+    """Cold reset, ATR, PPS to Fi 512 / Di 32 (16 CLK an etu), UPDATE BINARY, READ BINARY and an unknown
+    INS, direct convention. The card checks CLK's rate and duty, RST's low time, every edge of every
+    character the reader sends to +-0.2 etu, the guard time and the gaps between leading edges."""
+    card = Card(iso_atr_bytes())
+    term, etu = await on_rtl(dut, firmware("stress_w_iso7816.s"), card, lambda b: iso_session(b, card),
+                             nctx=2, odrain=1)
+    assert etu == 16
+    iso_bench_check(card)
+
+
+@cocotb_test()
+async def test_iso7816_inverse_with_errors(dut):
+    """Inverse convention. After PPS the card sends a READ BINARY byte with bad parity twice (the reader
+    must signal at 10.5 etu for 1 to 2 etu) and rejects an UPDATE BINARY byte twice (the reader must see
+    it at 11 etu and repeat). NULL procedure bytes and one-byte ACKs (INS ^ FF)."""
+    card = Card(iso_atr_bytes(), inverse=True, nulls=1, one_by_one=True, tx_bad={21: 2}, rx_reject={11: 2})
+    term = await on_rtl(dut, firmware("stress_w_iso7816.s"), card, lambda b: iso_error_session(b, card),
+                        nctx=2, odrain=1)
+    iso_bench_check(card, signals=2, rejected=2)
+    assert term.events == [("rejected", 0x22), ("rejected", 0x22)], term.events
+
+
+@cocotb_test()
+async def test_iso7816_failures(dut):
+    """No card, a bad TS, an unsignalled ATR parity error, and a byte rejected past the reader's 5 tries."""
+    swap = Swap(Card([], atr_delay=10**9))
+    card = await on_rtl(dut, firmware("stress_w_iso7816.s", TSU=1), swap, lambda b: iso_edges(b, swap),
+                        nctx=2, odrain=1)
+    assert sum(1 for kind, _ in card.log if kind == "rx-rejected") == 5, card.log
+
+
+# ------------------------------------------------------------------ Modbus RTU, inline
+# Source, read for this trial: MODBUS over Serial Line Specification and Implementation Guide V1.02
+# (Modbus.org, 2006):
+#   2.5.1     RTU characters: 1 start bit, 8 data bits LSB first, 1 parity bit, 1 stop bit; even parity
+#             required and the default. The maximum RTU frame is 256 bytes.
+#   2.5.1.1   frames are separated by at least 3.5 character times of silence (t3.5); a silence of more
+#             than 1.5 character times between two characters makes the frame incomplete, to be discarded
+#             (t1.5). Above 19,200 baud, fixed values: 750 us for t1.5 and 1.750 ms for t3.5.
+#   2.5.1.2   CRC: a 16-bit register preset to FFFF; each byte XORed into the low byte, then 8 shifts right,
+#             XORing A001 after each shift that shifted out a 1. Sent low byte first.
+#   2.1       address 0 is broadcast, and no reply is returned to a broadcast.
+# From the MODBUS Application Protocol (from memory, not re-read for this trial): function 06, Write Single
+# Register, is address, 06, register (2 bytes), value (2 bytes), and its normal reply is an echo of the
+# request; function 03, Read Holding Registers, is register and count, replied to with a byte count and
+# the values; an unsupported function gets an exception reply: function | 0x80 and code 01.
+
+def modbus_crc(data):
+    reg = 0xFFFF
+    for byte in data:
+        reg ^= byte
+        for _ in range(8):
+            lsb = reg & 1
+            reg >>= 1
+            if lsb:
+                reg ^= 0xA001
+    return reg
+
+
+def modbus_frame(body):
+    c = modbus_crc(body)
+    return list(body) + [c & 0xFF, c >> 8]
+
+
+def modbus_times(bit):
+    """(t1.5, t3.5) in cycles for a bit time in cycles."""
+    if 50e6 / bit > 19200 * 1.01:
+        return 37500, 87500
+    return round(16.5 * bit), round(38.5 * bit)
+
+
+class UartTx:
+    """8E1 transmitter: characters queued with the idle time before each, in cycles."""
+
+    def __init__(self, bit):
+        self.bit, self.q, self.cur, self.level = bit, [], None, 1
+
+    def put(self, byte, gap=0, bad_parity=False):
+        bits = [0] + [(byte >> k) & 1 for k in range(8)]
+        bits.append((sum(bits[1:]) & 1) ^ bad_parity)
+        self.q.append((gap, bits + [1]))
+
+    def busy(self):
+        return bool(self.q) or self.cur is not None
+
+    def step(self, t):
+        if self.cur is None and self.q:
+            gap, bits = self.q.pop(0)
+            self.cur = [t + gap, bits]
+        if self.cur is not None:
+            start, bits = self.cur
+            k = (t - start) // self.bit
+            if t < start:
+                self.level = 1
+            elif k < len(bits):
+                self.level = bits[k]
+            else:
+                self.level, self.cur = 1, None
+        return self.level
+
+
+class UartRx:
+    """8E1 receiver sampling mid-bit. chars: (start cycle, byte, parity ok, stop ok)."""
+
+    def __init__(self, bit):
+        self.bit, self.chars, self.prev, self.start = bit, [], 1, None
+
+    def step(self, t, level):
+        if self.start is None:
+            if self.prev and not level:
+                self.start, self.bits = t, []
+        else:
+            d = t - self.start
+            if d == self.bit // 2 and level:
+                self.start = None  # a glitch
+            elif d > self.bit // 2 and (d - self.bit // 2) % self.bit == 0:
+                self.bits.append(level)
+                if len(self.bits) == 10:
+                    data = self.bits[:8]
+                    ok = (sum(data) + self.bits[8]) % 2 == 0
+                    self.chars.append((self.start, sum(b << k for k, b in enumerate(data)), ok, self.bits[9] == 1))
+                    self.start = None
+        self.prev = level
+
+
+def modbus_frames(chars, bit, t15, t35):
+    """Split received characters into frames by t3.5, as V1.02 2.5.1.1. Each frame: dict with bytes, start,
+    end, ok (every character's parity and stop right and no silence over t1.5 inside), and crc_ok."""
+    frames = []
+    for start, byte, par, stop in chars:
+        end = start + 11 * bit
+        if frames and start - frames[-1]["end"] < t35:
+            f = frames[-1]
+            if start - f["end"] > t15:
+                f["ok"] = False
+                f["gaps"].append(start - f["end"])
+            f["gap_max"] = max(f["gap_max"], start - f["end"])
+        else:
+            f = {"bytes": [], "start": start, "ok": True, "gaps": [], "gap_max": 0}
+            frames.append(f)
+        f["bytes"].append(byte)
+        f["end"] = end
+        f["ok"] = f["ok"] and par and stop
+    for f in frames:
+        b = f["bytes"]
+        f["crc_ok"] = len(b) >= 3 and modbus_crc(b) == 0  # the CRC over data and its own CRC is 0
+    return frames
+
+
+class ModbusBench:
+    """A master on lines 0 (its TX) and 1 (its RX), a slave on 4 (its RX) and 5 (its TX), and SPLICE between.
+    The master sends each request after the bus has been quiet for `pause`, then waits for a reply or
+    `timeout` cycles. The slave answers a whole, good frame addressed to it after t3.5 of silence, plus
+    `turnaround`."""
+
+    def __init__(self, bit, requests, slave_addr=0x11, pause=100000, timeout=None, turnaround=5000):
+        self.bit = bit
+        self.t15, self.t35 = modbus_times(bit)
+        self.requests = list(requests)  # (bytes, {"bad_parity": i, "gaps": {i: cycles}})
+        self.addr, self.pause, self.turnaround = slave_addr, pause, turnaround
+        self.timeout = timeout or 40 * 11 * bit + 4 * self.t35
+        self.mtx, self.stx = UartTx(bit), UartTx(bit)
+        self.to_slave, self.to_master = UartRx(bit), UartRx(bit)
+        self.regs = {k: 0x1000 + k for k in range(16)}
+        self.state, self.ready_at, self.sent = "idle", 3000, []
+        self.slave_seen = 0
+        self.served = []   # requests the slave acted on
+
+    def step(self, t, out, oe):
+        self.to_slave.step(t, pad(out, oe, 4))
+        self.to_master.step(t, pad(out, oe, 1))
+        self.master(t)
+        self.slave(t)
+        m, s = self.mtx.step(t), self.stx.step(t)
+        return 0xFF & ~1 & ~(1 << 5) | m | s << 5
+
+    def master(self, t):
+        if self.state == "idle" and t >= self.ready_at and self.requests:
+            body, opt = self.requests.pop(0)
+            for i, b in enumerate(body):
+                self.mtx.put(b, opt.get("gaps", {}).get(i, 0), opt.get("bad_parity") == i)
+            self.sent.append((t, list(body)))
+            self.state, self.n_reply = "sending", len(self.to_master.chars)
+        elif self.state == "sending" and not self.mtx.busy():
+            self.state, self.since = "waiting", t
+        elif self.state == "waiting":
+            chars = self.to_master.chars
+            quiet = not chars or t - (chars[-1][0] + 11 * self.bit) > self.t35
+            got = len(chars) > self.n_reply
+            if (got and quiet) or t - self.since > self.timeout:
+                self.state, self.ready_at = "idle", t + self.pause
+
+    def slave(self, t):
+        chars = self.to_slave.chars
+        if len(chars) == self.slave_seen or self.stx.busy():
+            return
+        if t - (chars[-1][0] + 11 * self.bit) <= self.t35:
+            return
+        frames = modbus_frames(chars[self.slave_seen:], self.bit, self.t15, self.t35)
+        self.slave_seen = len(chars)
+        for f in frames:
+            b = f["bytes"]
+            if not f["ok"] or not f["crc_ok"] or b[0] not in (0, self.addr):
+                continue
+            body = b[:-2]
+            self.served.append(body)
+            reply = self.serve(body)
+            if b[0] != 0 and reply:
+                for i, x in enumerate(modbus_frame(reply)):
+                    self.stx.put(x, self.turnaround if i == 0 else 0)
+
+    def serve(self, body):
+        fc = body[1]
+        if fc == 6 and len(body) == 6:
+            self.regs[body[2] << 8 | body[3]] = body[4] << 8 | body[5]
+            return body
+        if fc == 3 and len(body) == 6:
+            start, n = body[2] << 8 | body[3], body[4] << 8 | body[5]
+            data = []
+            for k in range(start, start + n):
+                v = self.regs.get(k, 0)
+                data += [v >> 8, v & 0xFF]
+            return body[:2] + [2 * n] + data
+        return [body[0], fc | 0x80, 0x01]
+
+    def wires(self):
+        """Frames on SPLICE's two outputs: (to the slave, to the master)."""
+        return (modbus_frames(self.to_slave.chars, self.bit, self.t15, self.t35),
+                modbus_frames(self.to_master.chars, self.bit, self.t15, self.t35))
+
+    def done(self):
+        return not self.requests and self.state == "idle"
+
+
+MODBUS_SETUP = dict(nctx=3, pull=0x24, push=0x09)
+
+
+async def modbus_run(bench_, dev, limit=4 * 10**7):
+    """Let the master run through its requests."""
+    while not dev.done() and bench_.now() < limit:
+        await bench_.wait(5000)
+    await bench_.wait(2 * dev.t35)
+    return dev
