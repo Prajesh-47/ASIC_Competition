@@ -56,7 +56,8 @@ def readback(uio, out, oe):
 class ModelBench:
     """The golden model, stepped in Python. An XFER takes the cycles it would take on SPI at core/10."""
 
-    def __init__(self, prog, device, nctx=1, odrain=0, pull=0, push=0):
+    def __init__(self, prog, device, nctx=1, odrain=0, pull=0, push=0, sparse=False):
+        self.sparse, self.last_pins, self.next_wake = sparse, None, 0
         self.m = Splice()
         self.m.load(prog.words)
         self.m.nctx = nctx
@@ -73,7 +74,15 @@ class ModelBench:
     async def wait(self, n):
         for _ in range(int(n)):
             p = self.m.step(ui=0xFF, uio=self.uio)
-            self.uio = readback(self.device.step(self.t, p["out"], p["oe"]), p["out"], p["oe"])
+            pins = (p["out"], p["oe"])
+            # sparse: call the device only when the pins change or when it asked to be woken, as RtlBench
+            # does, which checks that the device models are exact under that calling pattern
+            if not self.sparse or pins != self.last_pins or (self.next_wake is not None and self.t >= self.next_wake):
+                self.uio = readback(self.device.step(self.t, *pins), *pins)
+                self.next_wake = device_wake(self.device, self.t)
+                self.last_pins = pins
+            else:
+                self.uio = readback(self.uio, *pins)
             self.t += 1
 
     async def xfer(self, words, slots):
@@ -88,8 +97,14 @@ class ModelBench:
         pass
 
 
+def device_wake(device, t):
+    wake = getattr(device, "wake", None)
+    return wake(t) if wake else None
+
+
 class RtlBench:
-    """The RTL through its SPI port, with the device stepped every clock."""
+    """The RTL through its SPI port. The device is stepped when the chip's pins change and when it asks to be
+    woken, not every clock: a per-clock Python callback ran at under 100 cycles a second on a loaded host."""
 
     def __init__(self, dut, device):
         self.dut, self.device = dut, device
@@ -107,11 +122,25 @@ class RtlBench:
         await write_reg(self.dut, 21, push)
         self.t0 = self.now()
 
-        def stim(t, out, oe):
-            return readback(self.device.step(self.now() - self.t0, out, oe), out, oe)
-        self.task = cocotb.start_soon(capture(self.dut, 10**9, stim))
+        self.task = cocotb.start_soon(self.drive())
         await start(self.dut)
         return self
+
+    async def drive(self):
+        from cocotb.triggers import Edge, First
+        dut = self.dut
+        while True:
+            await FallingEdge(dut.clk)
+            t = self.now() - self.t0
+            out, oe = int(dut.uio_out.value), int(dut.uio_oe.value)
+            dut.uio_in.value = readback(self.device.step(t, out, oe), out, oe)
+            wake = device_wake(self.device, t)
+            if wake is not None and wake <= t + 1:
+                continue
+            triggers = [Edge(dut.uio_out), Edge(dut.uio_oe)]
+            if wake is not None:  # lands inside cycle `wake`, before its falling edge
+                triggers.append(Timer(CYCLE_NS * (wake - t) - 5, "ns"))
+            await First(*triggers)
 
     def now(self):
         return get_sim_time("ns") // CYCLE_NS
@@ -525,7 +554,7 @@ class Terminal:
         """Send the commands, then wait for one character from the reader, skipping rejected copies."""
         await self.host.send(words)
         while True:
-            got = await self.host.collect(1, poll=400, limit=limit)
+            got = await self.host.collect(1, poll=3000, limit=limit)
             assert got, "no word from the reader"
             w = got[0]
             if w >> 8 == 0x02:
@@ -671,6 +700,9 @@ class Swap:
     def step(self, t, out, oe):
         return self.device.step(t, out, oe)
 
+    def wake(self, t):
+        return device_wake(self.device, t)
+
 
 async def iso_edges(bench, swap):
     """With no card (I/O stays high) the reset times out. A card with bad TS is reported. A bad ATR
@@ -787,57 +819,77 @@ def modbus_times(bit):
 
 
 class UartTx:
-    """8E1 transmitter: characters queued with the idle time before each, in cycles."""
+    """8E1 transmitter. Each character is scheduled when queued: after the last one ends, or `t` if later,
+    plus `gap` cycles. Exact whether it is asked every cycle or only at its changes (wake)."""
 
     def __init__(self, bit):
-        self.bit, self.q, self.cur, self.level = bit, [], None, 1
+        self.bit, self.chars, self.free_at = bit, [], 0
 
-    def put(self, byte, gap=0, bad_parity=False):
+    def put(self, t, byte, gap=0, bad_parity=False):
         bits = [0] + [(byte >> k) & 1 for k in range(8)]
         bits.append((sum(bits[1:]) & 1) ^ bad_parity)
-        self.q.append((gap, bits + [1]))
+        start = max(self.free_at, t) + gap
+        self.chars.append((start, bits + [1]))
+        self.free_at = start + 11 * self.bit
 
-    def busy(self):
-        return bool(self.q) or self.cur is not None
+    def busy(self, t):
+        return t < self.free_at
 
-    def step(self, t):
-        if self.cur is None and self.q:
-            gap, bits = self.q.pop(0)
-            self.cur = [t + gap, bits]
-        if self.cur is not None:
-            start, bits = self.cur
-            k = (t - start) // self.bit
+    def level(self, t):
+        while self.chars and t >= self.chars[0][0] + 11 * self.bit:
+            self.chars.pop(0)
+        if self.chars and t >= self.chars[0][0]:
+            start, bits = self.chars[0]
+            return bits[(t - start) // self.bit]
+        return 1
+
+    def wake(self, t):
+        """The next cycle the level may change."""
+        for start, _ in self.chars:
             if t < start:
-                self.level = 1
-            elif k < len(bits):
-                self.level = bits[k]
-            else:
-                self.level, self.cur = 1, None
-        return self.level
+                return start
+            if t < start + 11 * self.bit:
+                return start + ((t - start) // self.bit + 1) * self.bit
+        return None
 
 
 class UartRx:
-    """8E1 receiver sampling mid-bit. chars: (start cycle, byte, parity ok, stop ok)."""
+    """8E1 receiver: samples each bit's middle, from the line's recorded changes, so it is exact however
+    sparsely it is called. chars: (start cycle, byte, parity ok, stop ok)."""
 
     def __init__(self, bit):
-        self.bit, self.chars, self.prev, self.start = bit, [], 1, None
+        self.bit, self.chars, self.edges, self.idle_from = bit, [], [(0, 1)], 0
+
+    def at(self, x):
+        level = 1
+        for t, v in self.edges:
+            if t > x:
+                break
+            level = v
+        return level
 
     def step(self, t, level):
-        if self.start is None:
-            if self.prev and not level:
-                self.start, self.bits = t, []
-        else:
-            d = t - self.start
-            if d == self.bit // 2 and level:
-                self.start = None  # a glitch
-            elif d > self.bit // 2 and (d - self.bit // 2) % self.bit == 0:
-                self.bits.append(level)
-                if len(self.bits) == 10:
-                    data = self.bits[:8]
-                    ok = (sum(data) + self.bits[8]) % 2 == 0
-                    self.chars.append((self.start, sum(b << k for k, b in enumerate(data)), ok, self.bits[9] == 1))
-                    self.start = None
-        self.prev = level
+        if level != self.edges[-1][1]:
+            self.edges.append((t, level))
+        while True:
+            falls = [e for e in self.edges if e[1] == 0 and e[0] >= self.idle_from]
+            if not falls:
+                return
+            s = falls[0][0]
+            half = self.bit // 2
+            if t < s + half + 10 * self.bit:
+                return
+            if self.at(s + half):  # a glitch, not a start bit
+                self.idle_from = s + 1
+                continue
+            bits = [self.at(s + half + k * self.bit) for k in range(1, 11)]
+            data = bits[:8]
+            ok = (sum(data) + bits[8]) % 2 == 0
+            self.chars.append((s, sum(b << k for k, b in enumerate(data)), ok, bits[9] == 1))
+            self.idle_from = s + half + 10 * self.bit
+            self.edges = [e for e in self.edges if e[0] >= self.idle_from - 1] or [self.edges[-1]]
+            if self.edges[0][0] > self.idle_from:
+                self.edges.insert(0, (self.idle_from, bits[9]))
 
 
 def modbus_frames(chars, bit, t15, t35):
@@ -888,17 +940,22 @@ class ModbusBench:
         self.to_master.step(t, pad(out, oe, 1))
         self.master(t)
         self.slave(t)
-        m, s = self.mtx.step(t), self.stx.step(t)
+        m, s = self.mtx.level(t + 1), self.stx.level(t + 1)  # the levels the chip samples next
         return 0xFF & ~1 & ~(1 << 5) | m | s << 5
+
+    def wake(self, t):
+        """The transmitters' next changes, and a coarse poll for the master's and slave's decisions."""
+        times = [w - 1 for w in (self.mtx.wake(t + 1), self.stx.wake(t + 1)) if w is not None]
+        return min(times + [t + 2000])
 
     def master(self, t):
         if self.state == "idle" and t >= self.ready_at and self.requests:
             body, opt = self.requests.pop(0)
             for i, b in enumerate(body):
-                self.mtx.put(b, opt.get("gaps", {}).get(i, 0), opt.get("bad_parity") == i)
+                self.mtx.put(t, b, opt.get("gaps", {}).get(i, 0), opt.get("bad_parity") == i)
             self.sent.append((t, list(body)))
             self.state, self.n_reply = "sending", len(self.to_master.chars)
-        elif self.state == "sending" and not self.mtx.busy():
+        elif self.state == "sending" and not self.mtx.busy(t):
             self.state, self.since = "waiting", t
         elif self.state == "waiting":
             chars = self.to_master.chars
@@ -909,7 +966,7 @@ class ModbusBench:
 
     def slave(self, t):
         chars = self.to_slave.chars
-        if len(chars) == self.slave_seen or self.stx.busy():
+        if len(chars) == self.slave_seen or self.stx.busy(t):
             return
         if t - (chars[-1][0] + 11 * self.bit) <= self.t35:
             return
@@ -924,7 +981,7 @@ class ModbusBench:
             reply = self.serve(body)
             if b[0] != 0 and reply:
                 for i, x in enumerate(modbus_frame(reply)):
-                    self.stx.put(x, self.turnaround if i == 0 else 0)
+                    self.stx.put(t, x, self.turnaround if i == 0 else 0)
 
     def serve(self, body):
         fc = body[1]
@@ -958,3 +1015,124 @@ async def modbus_run(bench_, dev, limit=4 * 10**7):
         await bench_.wait(5000)
     await bench_.wait(2 * dev.t35)
     return dev
+
+
+MB_A, MB_R, MB_V = 0x11, 0x0001, 0x00FF   # the rule assembled into the firmware by default
+
+
+def modbus_firmware(bit, **extra):
+    return firmware("stress_w_modbus_inline.s", BIT=bit, T15=modbus_times(bit)[0], **extra)
+
+
+def modbus_check_wires(dev):
+    """Every frame SPLICE put out is whole (parity, stop, no silence over t1.5 inside)."""
+    to_slave, to_master = dev.wires()
+    for f in to_slave + to_master:
+        assert f["ok"], f"frame {[hex(x) for x in f['bytes']]} broken: gaps {f['gaps']}"
+    return to_slave, to_master
+
+
+def modbus_basic(bit):
+    """A write to the forced register, a read, and a write to another register."""
+    write = [MB_A, 6, 0, MB_R, 0x12, 0x34]
+    reqs = [(modbus_frame(write), {}),
+            (modbus_frame([MB_A, 3, 0, 0, 0, 3]), {}),
+            (modbus_frame([MB_A, 6, 0, 2, 0xBE, 0xEF]), {})]
+    return reqs
+
+
+def modbus_basic_check(dev):
+    to_slave, to_master = modbus_check_wires(dev)
+    sent = [b for _, b in dev.sent]
+    assert len(to_slave) == 3 and len(to_master) == 3, (len(to_slave), len(to_master))
+    assert all(f["crc_ok"] for f in to_slave + to_master)
+    # the slave got V, and the master got its own request back as the echo
+    assert to_slave[0]["bytes"] == modbus_frame([MB_A, 6, 0, MB_R, MB_V >> 8, MB_V & 0xFF])
+    assert dev.regs[MB_R] == MB_V and dev.regs[2] == 0xBEEF, dev.regs
+    assert to_master[0]["bytes"] == sent[0], [hex(x) for x in to_master[0]["bytes"]]
+    # everything else passes unchanged; the read shows the forced value (only the echo is rewritten)
+    assert to_slave[1]["bytes"] == sent[1] and to_slave[2]["bytes"] == sent[2]
+    assert to_master[1]["bytes"] == modbus_frame([MB_A, 3, 6, 0x10, 0x00, MB_V >> 8, MB_V & 0xFF, 0x10, 0x02])
+    assert to_master[2]["bytes"] == sent[2]
+    # latency: two characters and t1.5 at most, on each request
+    for (t, _), f in zip(dev.sent, to_slave):
+        assert f["start"] - t < 3 * 11 * dev.bit, f["start"] - t
+
+
+def modbus_faults():
+    good = [MB_A, 6, 0, MB_R, 0x55, 0xAA]
+    bad_crc = modbus_frame(good)
+    bad_crc[-1] ^= 0x40
+    return [(bad_crc, {}),                                   # bad CRC on a matching write
+            (modbus_frame(good), {"bad_parity": 3}),         # parity error on a matching write
+            (modbus_frame([0, 6, 0, MB_R, 0x77, 0x77]), {}),  # broadcast: no reply, not the rule's slave
+            (modbus_frame([MB_A, 0x2B, 0x0E, 1, 0]), {}),     # unsupported function: exception reply
+            (modbus_frame(good), {})]                         # and the rule still works afterwards
+
+
+def modbus_faults_check(dev):
+    to_slave, to_master = dev.wires()
+    sent = [b for _, b in dev.sent]
+    assert len(to_slave) == 5, len(to_slave)
+    # the bad CRC stays bad after the rewrite, so the slave ignores it
+    assert to_slave[0]["bytes"][4:6] == [MB_V >> 8, MB_V & 0xFF] and not to_slave[0]["crc_ok"]
+    # the parity error goes on as a parity error
+    assert not to_slave[1]["ok"], to_slave[1]
+    assert to_slave[2]["bytes"] == sent[2] and to_slave[3]["bytes"] == sent[3]
+    assert dev.served == [sent[2][:-2], sent[3][:-2], [MB_A, 6, 0, MB_R, MB_V >> 8, MB_V & 0xFF]], dev.served
+    assert len(to_master) == 2, [[hex(x) for x in f["bytes"]] for f in to_master]
+    assert to_master[0]["bytes"] == modbus_frame([MB_A, 0xAB, 1]) and to_master[0]["ok"]
+    assert to_master[1]["bytes"] == sent[4] and to_master[1]["ok"]
+    for f in to_slave[2:] + to_slave[:1]:
+        assert f["ok"], f
+
+
+def modbus_gaps(bit):
+    """At 19,200 baud with t1.5 and t3.5 as character times: a 1.2-character silence inside a frame is
+    allowed and must survive, and a 2-character one breaks the frame, which must not come out whole."""
+    char = 11 * bit
+    write = modbus_frame([MB_A, 6, 0, MB_R, 0x12, 0x34])
+    return [(write, {"gaps": {3: int(1.2 * char)}}),
+            (write, {"gaps": {3: 2 * char}}),
+            (write, {})]
+
+
+def modbus_gaps_check(dev):
+    to_slave, to_master = dev.wires()
+    v = [MB_A, 6, 0, MB_R, MB_V >> 8, MB_V & 0xFF]
+    good = [f for f in to_slave if f["ok"] and f["crc_ok"]]
+    assert [f["bytes"] for f in good] == [modbus_frame(v)] * 2, [[hex(x) for x in f["bytes"]] for f in to_slave]
+    assert dev.served == [v, v], dev.served
+    assert [f["bytes"] for f in to_master if f["ok"] and f["crc_ok"]] == [dev.sent[0][1], dev.sent[2][1]]
+
+
+async def modbus_case(bench_, dev):
+    return await modbus_run(bench_, dev)
+
+
+@cocotb_test()
+async def test_modbus_inline_forces_a_register(dut):
+    """115,200 baud, fixed t1.5 and t3.5. A write of 0x1234 to register 1 of slave 0x11 reaches the slave as
+    0x00FF with a valid CRC, and the slave's echo reaches the master as 0x1234 with a valid CRC. A read and
+    a write to another register pass unchanged. Every output frame is whole; latency under 3 characters."""
+    dev = ModbusBench(434, modbus_basic(434))
+    await on_rtl(dut, modbus_firmware(434), dev, lambda b: modbus_case(b, dev), **MODBUS_SETUP)
+    modbus_basic_check(dev)
+
+
+@cocotb_test()
+async def test_modbus_inline_keeps_errors(dut):
+    """A bad CRC stays bad after the rewrite, a parity error goes on, a broadcast and an exception reply
+    pass, and the rule works again afterwards."""
+    dev = ModbusBench(434, modbus_faults())
+    await on_rtl(dut, modbus_firmware(434), dev, lambda b: modbus_case(b, dev), **MODBUS_SETUP)
+    modbus_faults_check(dev)
+
+
+@cocotb_test()
+async def test_modbus_inline_19200_gaps(dut):
+    """19,200 baud with t1.5 and t3.5 in character times: a 1.2-character silence inside a request survives,
+    a 2-character one breaks it and it doesn't come out as a good frame."""
+    dev = ModbusBench(2604, modbus_gaps(2604))
+    await on_rtl(dut, modbus_firmware(2604), dev, lambda b: modbus_case(b, dev), **MODBUS_SETUP)
+    modbus_gaps_check(dev)
