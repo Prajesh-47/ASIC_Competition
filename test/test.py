@@ -774,6 +774,74 @@ async def test_register_timer_period_past_13_bits(dut):
     assert len(gaps) >= 1 and all(g == 2 * period for g in gaps), f"rising edges at {rises}"
 
 
+@cocotb.test()
+async def test_cmpui_uses_all_nine_constant_bits(dut):
+    """CMPUI compares a register with a 9-bit constant. Random programs seldom pair a constant of 256 or
+    more with a register value near it, so a constant cut to 8 bits went unnoticed there. Each check
+    below gives a different answer if bit 8 is lost, and r3 checks the register field's high bit."""
+    await reset(dut)
+    prog = assemble("""
+        ldi  r1, 300
+        cmpu r1, 300      ; equal: Z set, F clear. Cut to 44, Z would be clear
+        jmp  nz, bad
+        jmp  f, bad
+        cmpu r1, 301      ; below: F set
+        jmp  nf, bad
+        ldi  r3, 44
+        cmpu r3, 300      ; 44 < 300: F set, Z clear. Cut to 44, Z would be set and F clear
+        jmp  z, bad
+        jmp  nf, bad
+        ldi  r3, 511
+        cmpu r3, 511      ; the largest constant
+        jmp  nz, bad
+        cmpu r3, 510      ; above: F and Z clear
+        jmp  f, bad
+        jmp  z, bad
+        set  8, 1
+        halt
+bad:    set  9, 1
+        halt
+""")
+    await load_program(dut, prog.words)
+    await start(dut)
+    await ClockCycles(dut.clk, 120)
+    aux = int(dut.uo_out.value) >> 4
+    assert aux == 0b0001, f"AUX_OUT={aux:04b}"
+
+
+@cocotb.test()
+async def test_crc_steps_on_the_lane_it_names(dut):
+    """With 4 lanes, `crc r, msb, lane` steps on that lane's last shifted bit. Random programs seldom
+    shift different bits on different lanes before a CRC, so a CRC that always read lane 0 went unnoticed
+    there. Here lane 2 shifted a 1 and lane 0 a 0: one step from 0 gives the polynomial, or stays 0."""
+    await reset(dut)
+    prog = assemble("""
+        ldi  r1, 0x1021   ; CRC-16-CCITT, left aligned
+        poly r1
+        ldi  r0, 0
+        ldi  r3, 0
+        lanes 4
+        ldi  r2, 0x4444   ; lane 2's bit is 1 in every nibble, lane 0's is 0
+        mov  sr, r2
+        out  0
+        crc  r0, msb, 2
+        crc  r3, msb, 0
+        cmpu r0, 0x1021
+        jmp  nz, bad
+        cmpu r3, 0
+        jmp  nz, bad
+        set  8, 1
+        halt
+bad:    set  9, 1
+        halt
+""")
+    await load_program(dut, prog.words)
+    await start(dut)
+    await ClockCycles(dut.clk, 120)
+    aux = int(dut.uo_out.value) >> 4
+    assert aux == 0b0001, f"AUX_OUT={aux:04b}"
+
+
 def _aux_edges(levels):
     """Times of AUX0 rising, AUX0 falling and AUX1 falling, from uo_out samples."""
     events, prev = {}, None
