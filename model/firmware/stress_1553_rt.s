@@ -7,7 +7,9 @@
 ; Syncs are found by measuring the line's runs with TCAP on every edge: no valid bit has a level for more
 ; than one bit time (50 cycles), and a sync half lasts 1.5 (75, or 100 when it joins a half-bit of the
 ; same level). The edge that ends one is the sync's middle; its direction says which sync it is. From
-; there the line coder decodes Manchester with clock recovery.
+; there the line coder decodes Manchester with clock recovery, which re-phases the half-bit timer at every
+; edge. Holt's 1553 tutorial measures zero-crossing deviation from the previous crossing, and against that
+; this holds +-10 cycles (200 ns) a crossing, past the +-150 ns receivers must take (stress-pool.md).
 ;
 ; To the host, per message to this RT: the command word, then for a receive command its data words (0-32;
 ; 0 in the count means 32), padded with zeros to the count if the message failed, then a status:
@@ -109,7 +111,7 @@ word:   tsrc    RA, off
         tset    HB
         ldi     r1, K
         tphase  r1
-        code    man thomas    ; no clock recovery: 1553 holds 0.1%, and one anchor a word beats chasing jittered edges
+        code    man thomas, sync  ; re-phase on every edge: the deviation that matters is from the last one
         cmpu    r0, 0         ; F = 0
         ldi     r1, 0
         bci     16
