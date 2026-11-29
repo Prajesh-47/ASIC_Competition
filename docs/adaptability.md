@@ -172,6 +172,30 @@ through the same trial tests on RTL with `SPLICE_FW=v21`.
 | **`SUB d, s`**, **`CMPUI r, k9`** and **`CMPK a, k16`** (branch `exp/v21-cmpk-sub`): a subtract that sets `F` on a borrow, and unsigned compares against a constant in the instruction (one word) or in the next word (two) | No compare or subtract against a constant (gap 1) | **NEC receive** 158 to 139 words, every range check one word and one slot shorter; **DCC receive** 81 to 77; **NEC transmit** and **BiSS-C** one word each, from `SUB`. 410 words against 435 over the four. Trial 2 suite 17/17 on RTL, as on the original firmware. **Finding:** `CMPK` alone, the first design, saved only 6 words: most constants are under 256, where `ldi` already takes one word, so `ldi / cmpu` and `cmpk` were the same size and speed. The one-word `CMPUI` is what pays. **Cost** (gds 44918283875 against main's 43792479139): standard-cell area +4.0% (381,786 to 397,172 µm²); setup slack at the slow corner 1.68 ns, from 1.59; hold 0.295 ns, from 0.297; no fanout violations, from 4; DRC, LVS and antenna clean; **one max-slew violation** at the slow corner on the capture SRAM's `A_WEN` (0.634 against a 0.595 limit), the pin that failed slew in the 8x4 move, from a placement change rather than the new logic |
 | **`NCTX` and `delay n cycles`** (branch `explore/v21-nctx`, assembler only): `NCTX` is the number of contexts running, from the `.ctx` lines unless given; `delay n cycles` is n / `NCTX` slots, refused unless whole | Timing constants change with the number of contexts (gap 4) | **NEC transmit** (copy in `model/firmware/v21nctx/`) drops its own `.equ NCTX, 1`, and its pulse delays become `delay HI-2*NCTX cycles` and `delay HI-NCTX cycles`: the same words alone and beside the receiver, with no `-D NCTX=2` needed. No words saved; what it buys is errors where trial 2 had silent timing faults. The original file put beside the receiver without `-D NCTX=2` is now refused (`NCTX is 1, but .ctx1 starts context 1`), and the copy at full rate beside the receiver is refused because a 439-cycle pulse isn't a whole number of 2-cycle slots, where the original silently made 438. No silicon |
 
+## Stress trials before the freeze (designer-chosen)
+
+*2026-11-28/29, on main 22c6689 and later. Firmware and tests only: no change to `src/`, the ISA or the
+assembler. Weaker evidence than the blind trials, since the designer's side picked the protocols, but they
+were picked to be hard for this chip.* One set is the eight candidates trial 2 didn't draw, hardest first
+(`lab/explore/stress-pool.md`); the other is protocols from outside every list (`lab/explore/stress-wild.md`).
+Every device model and checker is written from the protocol's own specification, as in the trials.
+
+| Protocol | Works? | Rate reached | Words | Contexts | RTL tests |
+|---|---|---|---:|---:|---:|
+| USB Power Delivery, BMC transmit and receive, 4b5b, CRC-32 in firmware | **Yes** | 270-330 kbit/s with jitter; both directions at once on 4 contexts | 167 + 265 | 2 + 2 | 5 |
+| Bidirectional DShot master, GCR telemetry decoded by the line coder | **Yes** | DShot300, 600 and 1200 on RTL; ESC clock ±10% | 147 | 1 | 3 |
+| MIL-STD-1553B remote terminal | **Yes** | 1 Mbit/s, response in 7.6-7.8 µs (4-12 allowed), ±200 ns zero-crossing deviation measured from the previous crossing (±150 ns required) | 143 | 1 | 3 |
+| ISO 7816-3 smart-card reader, T=0, both conventions, error signal and retry | **Yes** | 372 clocks an etu at reset, 16 after PPS, on RTL | 233 | 2 | 3 |
+| Modbus RTU inline: forces one register in flight, CRC fixed by XOR | **Yes** | 19,200 and 115,200 baud on RTL, with no host involved | 265 | 3 | 3 |
+| ONFI NAND host, asynchronous mode 0 | **Yes** | Every mode 0 timing met; reads 4.5 MB/s against the mode's 10 | 69 | 1 | 1 |
+
+Nothing was blocked. Two findings mattered beyond firmware length: the AUX outputs sit at 0 while the engine
+is stopped, so an active-low strobe on one is asserted then (found by the NAND host), and a `PUSH` into a
+full FIFO drops the word, which cost the NAND read burst words until the firmware stalled on `F`. The 1553
+terminal first missed the ±150 ns figure; it met it once its clock recovery was switched back on, measured as
+the source defines deviation. Against an ideal bit grid, a harsher reading, it holds ±100 ns, and the
+reports explain why no small change reaches more.
+
 ## Next
 
 The gaps above that need silicon are the last feature round before the chip freezes on 2026-11-29. After the
