@@ -403,13 +403,18 @@ module tt_um_prajesh47_splice (
   assign mem_rdata = mem_cap ? cap_dout : prog_dout;
 
   // ------------------------------------------------------------------ Status pins
-  // Stopped, AUX_OUT shows register 24, and a run's AUX state starts from it, so an active-low strobe on AUX
-  // stays inactive across STOP and START. The select comes from registers, off the fetch-to-decode path.
   reg [3:0] aux_q;
-  always @(posedge clk) aux_q <= (engine_rst || !running) ? aux_idle : eng_nx[11:8];
+  always @(posedge clk) aux_q <= engine_rst ? 4'd0 : eng_nx[11:8];
+
+  // Stopped, AUX_OUT shows register 24, and a run's AUX state starts from it, so an active-low strobe on AUX
+  // stays inactive across STOP and START. The choice is made after aux_q, between flops and pins, so the
+  // eng_nx -> aux_q path is the same as without it.
+  reg show_idle;
+  always @(posedge clk) show_idle <= engine_rst || !running;
+  wire [3:0] aux_pins = show_idle ? aux_idle : aux_q;
 
   // In quad host mode AUX_OUT[2:0] are host IO1-3; AUX_OUT3 stays the engine's
-  assign uo_out = {aux_q[3], host_quad ? host_io : aux_q[2:0], running, trig, irq, spi_miso};
+  assign uo_out = {aux_pins[3], host_quad ? host_io : aux_pins[2:0], running, trig, irq, spi_miso};
 
   wire _unused = &{ena, ui_in[3], 1'b0};
 
