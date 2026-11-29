@@ -154,7 +154,8 @@ four protocols each hurt:
    `CMPUI`, `CMPK` and `SUB`; see below.*
 2. Four registers: `TO` gets borrowed as a fifth (2 of 4).
 3. `CALL` is one level, and the assembler didn't say so (2 of 4). *The assembler now warns.*
-4. Timing constants depend on how many contexts run (2 of 4).
+4. Timing constants depend on how many contexts run (2 of 4). *v2.1's assembler has `NCTX` and `delay n cycles`;
+   see below.*
 5. `TCAP` saturates at 1.31 ms (2 of 4).
 6. Two programs in one image clash on names (2 of 4). *The assembler now reports it.*
 
@@ -169,6 +170,7 @@ through the same trial tests on RTL with `SPLICE_FW=v21`.
 | Change | Gap it closes | Measured |
 |---|---|---|
 | **`SUB d, s`**, **`CMPUI r, k9`** and **`CMPK a, k16`** (branch `exp/v21-cmpk-sub`): a subtract that sets `F` on a borrow, and unsigned compares against a constant in the instruction (one word) or in the next word (two) | No compare or subtract against a constant (gap 1) | **NEC receive** 158 to 139 words, every range check one word and one slot shorter; **DCC receive** 81 to 77; **NEC transmit** and **BiSS-C** one word each, from `SUB`. 410 words against 435 over the four. Trial 2 suite 17/17 on RTL, as on the original firmware. **Finding:** `CMPK` alone, the first design, saved only 6 words: most constants are under 256, where `ldi` already takes one word, so `ldi / cmpu` and `cmpk` were the same size and speed. The one-word `CMPUI` is what pays. **Cost** (gds 44918283875 against main's 43792479139): standard-cell area +4.0% (381,786 to 397,172 µm²); setup slack at the slow corner 1.68 ns, from 1.59; hold 0.295 ns, from 0.297; no fanout violations, from 4; DRC, LVS and antenna clean; **one max-slew violation** at the slow corner on the capture SRAM's `A_WEN` (0.634 against a 0.595 limit), the pin that failed slew in the 8x4 move, from a placement change rather than the new logic |
+| **`NCTX` and `delay n cycles`** (branch `explore/v21-nctx`, assembler only): `NCTX` is the number of contexts running, from the `.ctx` lines unless given; `delay n cycles` is n / `NCTX` slots, refused unless whole | Timing constants change with the number of contexts (gap 4) | **NEC transmit** (copy in `model/firmware/v21nctx/`) drops its own `.equ NCTX, 1`, and its pulse delays become `delay HI-2*NCTX cycles` and `delay HI-NCTX cycles`: the same words alone and beside the receiver, with no `-D NCTX=2` needed. No words saved; what it buys is errors where trial 2 had silent timing faults. The original file put beside the receiver without `-D NCTX=2` is now refused (`NCTX is 1, but .ctx1 starts context 1`), and the copy at full rate beside the receiver is refused because a 439-cycle pulse isn't a whole number of 2-cycle slots, where the original silently made 438. No silicon |
 
 ## Next
 
