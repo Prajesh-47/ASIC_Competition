@@ -128,6 +128,8 @@ Each context has its own `PC`, `R0`–`R3` (16-bit), `SR` (16-bit), `BC`, `TO`, 
 
 **Timing constants and the context count (v2.1, assembler only):** the assembler's name `NCTX` is the number of contexts running: 1 + the highest `.ctxN` in the source, as the host loader counts them, unless `-D NCTX=n` or `.equ NCTX, n` sets it, and an error if that is fewer than the `.ctx` lines start. `delay n cycles` spends n clock cycles, which is n / `NCTX` of the context's slots, and is an error unless that is a whole number, since edges only land on the context's own slots. Plain `delay n` still counts slots, so every existing program assembles as before.
 
+**Two shorthands (v2.1, assembler only, from the stress trials):** `shr r, n` and `shl r, n` write n one-bit shifts (n from 1 to 16), so `F` ends as the last bit shifted out. `pushw` is a `PUSH` that waits while the FIFO or link is full: `cmpu r0, r0` (to clear `F`), `push`, and `jmp f` back, 3 words and 3 slots a try. It changes `Z`. A plain `PUSH` into a full FIFO still drops the word and sets `F`.
+
 **Links between contexts:** two 4-word link FIFOs. Each context's `PULL`/`PULLW` and `PUSH` are routed, by host registers 20 and 21 (2 bits per context: host, link 0 or link 1), so one context's output is another's input with no host in between. Programs don't change: a UART receiver and an SPI controller written for the host become a bridge by routing alone. A full link sets `F` on `PUSH`, like the host FIFO. Register 22 reads the link levels and the halted flags.
 
 ### 5.3 Bit timer and tick
