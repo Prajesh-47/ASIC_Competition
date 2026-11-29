@@ -116,4 +116,11 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
    badge were removed on 2026-11-28. A larger FPGA (ECP5 or Gowin) would take the full design, but needs a
    board.
 3. **Pad electricals are unknown** on CMOS5L, for every entrant.
-4. **Solo entry.** The schedule above has one week of slack, and the freeze date is what protects it.
+4. **The setup margin is sensitive to placement.** `main` closes with 1.68 ns of slow-corner setup slack, but
+   two small RTL changes since then (two-level `CALL`, and the first AUX idle level) each failed it by 0.24 and
+   0.39 ns on paths that don't pass through the change. In the second, all four worst endpoints (`cap_active`,
+   the capture unit's `post_left`, two engine registers) start at the program SRAM and carry two post-route
+   hold delay cells of about 0.6 ns each (gds 46187585691). Hold repair to 0.3 ns, which is what bought the hold
+   margin, is padding setup-critical paths. Any fix after the freeze has to be built and checked with this in
+   mind, and signoff should try a hold margin that doesn't push setup negative.
+5. **Solo entry.** The schedule above has one week of slack, and the freeze date is what protects it.
