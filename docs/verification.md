@@ -19,8 +19,8 @@ its own: the same mistake could be in both. The checks are built so that doesn't
 | Check | What it does | Where |
 |---|---|---|
 | Golden model | A separately written, cycle-exact Python model of the ISA and line fabric | `model/splice/model.py` |
-| Differential | 80 random programs, one and two contexts. Every output pin each cycle, and all architectural state every 16 cycles, model against RTL | `test/test.py` |
-| Coverage | 46 bins: every jump condition taken and not, every wait outcome, line mode, tick source and `.t` form, plus every instruction. A test fails if any is empty | `test/test.py` |
+| Differential | 104 random programs: 40 at one context, 40 at two, 24 at three or four. Every output pin each cycle, and all architectural state every 16 cycles, model against RTL | `test/test.py` |
+| Coverage | 93 bins: every jump condition taken and not, every wait outcome, line mode, tick source and `.t` form, every lane width of the shifts and `CRCW`, the line coder's modes in both directions, the three outcomes of each compare and subtract, plus every instruction. A test fails if any is empty | `test/test.py` |
 | Protocol tests | Programs loaded over SPI, against device models | `test/test_protocols.py` |
 | Interposing | Bit flip inside live UART, forced I2C NACK through the bridge | `test/test.py`, `test/test_protocols.py` |
 | Pass-through identity | Random traffic, including one-cycle pulses, through all pairs both ways. Output must equal input at exactly the latency in the spec (3 cycles, or 2 on a fast line) | `test/test.py` |

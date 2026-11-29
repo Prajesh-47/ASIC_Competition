@@ -79,8 +79,8 @@ This one is no longer just an idea: it runs in simulation at 100 and 400 kHz.
 
 ## The instruction set
 
-The instruction set (ISA) is what firmware is written in. ISA v1 has about 40 instructions in 16-bit words,
-and the full table is in [spec section 5](architecture.md#5-timing-engine-and-isa-v1). Three ideas make it
+The instruction set (ISA) is what firmware is written in. The v2.1 ISA has 56 instructions in 16-bit words,
+and the full table is in [spec section 5](architecture.md#5-timing-engine-and-isa). Three ideas make it
 different from an ordinary small processor:
 
 1. **Fused bit instructions.** `OUTB` sends one bit, shifts, and loops, all in one word. Most firmware came
@@ -163,8 +163,8 @@ The competition looks for novel verification, so this is part of the design rath
 write-up is in [`verification.md`](verification.md).
 
 **Done:**
-- **The golden model:** compared with the RTL on 80 random programs, every pin every cycle.
-- **Coverage bins:** 46, so every jump condition, wait outcome and line mode is known to have run.
+- **The golden model:** compared with the RTL on 104 random programs at one to four contexts, every pin every cycle.
+- **Coverage bins:** 93, so every jump condition, wait outcome and line mode is known to have run.
 - **Protocol tests:** every protocol, judged by device models written from each protocol's rules.
 - **Formal proofs:** for the I2C bridge and the FIFOs, with negative controls that must fail.
 - **Mutation testing:** 41 of 43 deliberate breaks were caught, and the 2 that survived led to new tests.
@@ -246,7 +246,7 @@ The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 
 | File | What's in it |
 |---|---|
-| [`architecture.md`](architecture.md) | The full spec, including ISA v1 and the opcode map |
+| [`architecture.md`](architecture.md) | The full spec, including the ISA and the opcode map |
 | [`adaptability.md`](adaptability.md) | The blind protocol trial: results, gaps found, and bugs |
 | [`roadmap.md`](roadmap.md) | The review of every decision, and the plan to submission |
 | [`verification.md`](verification.md) | How the design is checked, what that found, and known gaps |

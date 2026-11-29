@@ -8,8 +8,8 @@ SPLICE is a reprogrammable protocol emulator with a twist: as well as driving a 
 directly (bit-banging UART, SPI, I2C), it can sit **inline between two chips** on up to four
 line pairs and watch, emulate or alter the traffic in real time.
 
-A small cycle-exact timing engine (16-bit ISA, every instruction takes exactly 1 cycle plus its
-delay field) controls a per-line source mux. Switching a line between pass-through, inverted,
+A small cycle-exact timing engine (16-bit ISA: each instruction takes one slot plus its delay field,
+except LDP and CMPK, which take two; with n contexts running, each gets every n-th cycle) controls a per-line source mux. Switching a line between pass-through, inverted,
 forced and engine-driven on an exact cycle gives bit-flip fault injection, glitching and
 store-and-forward rewriting. A capture unit records timestamped line transitions for
 export to sigrok/PulseView.
