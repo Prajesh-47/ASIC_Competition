@@ -60,7 +60,7 @@ From their update email: there is no fixed weighting, and **flexibility is the m
 | `uo[1]` | IRQ (engine/host event) |
 | `uo[2]` | TRIG_OUT (fires on match / injection — scope trigger) |
 | `uo[3]` | ACTIVE / heartbeat |
-| `uo[7:4]` | AUX_OUT[3:0] — engine-drivable push-pull outputs (e.g. extra SPI CS in emulate mode). In quad host mode AUX_OUT[2:0] are host IO1–3 |
+| `uo[7:4]` | AUX_OUT[3:0] — engine-drivable push-pull outputs (e.g. extra SPI CS in emulate mode). In quad host mode AUX_OUT[2:0] are host IO1–3. They read 0 whenever the engine is stopped (reset, or before START), so an active-low strobe on one needs an inverter or a pull-up on the board, with the level swapped in firmware |
 | `uio[3:0]` | Lines L0–L3 = **A side** of pairs 0–3 |
 | `uio[7:4]` | Lines L4–L7 = **B side** of pairs 0–3 (partner of Lx is Lx^4) |
 

@@ -62,6 +62,11 @@ can tell the mutant from the original, so they were removed from the list with a
 `mutate.sh` used to count a mutant whose run produced no results file as caught; it now reports it separately,
 after that hid one fully invalid run (which nothing in these docs relied on).
 
+On v2.1 (`main` at 22c6689, 2026-11-28) the full list ran again, in four shards: 128 mutants, 126 caught. The 2
+survivors were real test gaps: `CMPUI` with its constant cut to 8 bits, and `CRC` stepping on the wrong lane.
+Two directed tests were added (`test_cmpui_uses_all_nine_constant_bits`, `test_crc_steps_on_the_lane_it_names`),
+and rerunning both mutants against them confirmed they are now caught.
+
 ## What the checks found
 
 Real problems, and which check found them. This is the best evidence that the checks work.

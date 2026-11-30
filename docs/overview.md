@@ -154,7 +154,7 @@ receive with its clock recovery removed has to fail.
 | **Host board** | RP2350 on the ETR demo board, bit-banging SPI | The board's pins aren't on a hardware SPI port | | The trial showed it would be far too slow for sustained traffic, so this needs work |
 | **Line coder** | Built in v2 (`CODE`) | USB took half the instructions and ran in one of four contexts, which the software version couldn't | Leaving it in software, which worked but couldn't share the engine | |
 | **Feature freeze** | 2026-11-29, after one last round from trial 2's gaps | Trial 2 found nothing the chip couldn't do, and every feature spends timing margin and write-up time | Adding features until the deadline | A trial finding a protocol that's blocked |
-| **Timing margin** | Hold first: repair hold to 0.2 ns, and mirror the SRAM macros for setup | A slower clock fixes a setup miss on a real chip; nothing fixes a hold miss | Leaving hold at 0.08 ns | |
+| **Timing margin** | Hold first: repair hold to 0.3 ns, and mirror the SRAM macros for setup | A slower clock fixes a setup miss on a real chip; nothing fixes a hold miss | Leaving hold at 0.08 ns | |
 | **Match rules** | Stretch goal, encoding reserved | Novel, but unproven beyond UART | Building them now | Proving them on SPI and I2C |
 
 ## Verification
@@ -167,7 +167,7 @@ write-up is in [`verification.md`](verification.md).
 - **Coverage bins:** 93, so every jump condition, wait outcome and line mode is known to have run.
 - **Protocol tests:** every protocol, judged by device models written from each protocol's rules.
 - **Formal proofs:** for the I2C bridge and the FIFOs, with negative controls that must fail.
-- **Mutation testing:** 41 of 43 deliberate breaks were caught, and the 2 that survived led to new tests.
+- **Mutation testing:** 128 deliberate breaks on the v2.1 chip, 126 caught; the 2 that survived led to new tests, which catch them.
 - **Gate-level simulation:** all tests on the post-layout netlist, in CI.
 
 **Real bugs these found:**
@@ -205,7 +205,8 @@ by someone else, will run on the frozen chip.
 ## What's been shown, and what hasn't
 
 **Passing in the real chip-build flow:** build, DRC, LVS, precheck, and the full test suite at gate level. The
-slow corner passes at 50 MHz with 1.59 ns to spare, and the worst hold slack is 0.30 ns (gds run 43732018972).
+slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 0.30 ns (gds run 46278459989, on
+`main` at 57f7e17).
 
 **Passing in simulation, with idealised electricals:**
 - UART, SPI and I2C, as controller and target.
@@ -226,8 +227,10 @@ slow corner passes at 50 MHz with 1.59 ns to spare, and the worst hold slack is 
 1. **Nothing is proven on silicon.** CMOS5L has no chips back yet, so there are no measured pad numbers.
 2. **The program lives in an SRAM macro with no silicon result on this process.** If the macro fails, so does
    the chip. A small fallback store is a candidate experiment ([`roadmap.md`](roadmap.md)).
-3. **Timing margin.** Setup has 1.59 ns to spare at the slow corner and hold 0.30 ns, both past their targets.
-   Four fanout violations remain; slew and capacitance are clean. Every new feature has to keep these.
+3. **Timing margin.** Setup has 1.68 ns to spare at the slow corner and hold 0.30 ns, both past their targets.
+   Fanout and capacitance are clean; one slew violation remains, on the capture SRAM's write enable. The margin
+   moves with placement: two small changes after it each failed setup on paths they don't touch
+   ([`roadmap.md`](roadmap.md), risk 4), so the RTL now changes only to fix bugs.
 4. **The host on the demo board** bit-bangs SPI and hasn't run on hardware. The 4-bit host mode and `XFER`
    cut what it has to do, but only in simulation so far.
 5. **Time.** This is a solo entry, with nine weeks left and a feature freeze on 2026-11-29 to protect them.
