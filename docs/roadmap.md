@@ -13,10 +13,10 @@ The deadline is **2027-01-18**. That leaves nine weeks.
 |---|---|---|
 | **Can it be reprogrammed for protocols it wasn't designed for?** (the main criterion) | Two blind trials, 13 protocols, no change to the chip in either. Trial 2 had nothing blocked and nothing slower than the protocol asks | Strong, with one weakness: trial 2's *pool* was chosen by the designer. See "Evidence" below |
 | Which protocols are shown | 23 protocol families, all checked by device models written from each protocol's own rules | Strong |
-| What's unique | Inline alteration of live traffic, the open-drain bridge with a proof, four contexts that feed each other | Strong. A scan of 22 public entries' READMEs found none describing inline alteration |
-| How it was designed and verified | Golden model compared every cycle, 100+ mutants, formal proofs with negative controls, gate-level tests in CI, a log of what AI wrote and how each piece was checked | Strong |
+| What's unique | Inline alteration of live traffic, the open-drain bridge with a proof, four contexts that feed each other | Strong. A scan of 22 public entries' READMEs (last on 2026-11-28) found none describing inline alteration |
+| How it was designed and verified | Golden model compared every cycle, 128 mutants, formal proofs with negative controls, gate-level tests in CI, a log of what AI wrote and how each piece was checked | Strong |
 | **The write-up** (weighted heavily) | The docs still describe the plan in places, and some pages said things that stopped being true weeks ago | **The weakest part.** Fixed in part on 2026-11-14; the full pass is scheduled below |
-| A chip worth fabricating | All checks pass. With the macros mirrored and hold repaired to 0.3 ns after routing, slow-corner setup slack is 1.59 ns (from 0.27) and hold slack 0.30 ns (from 0.08), gds run 43732018972 | Good. Both are past their targets (1 ns and 0.15 ns) |
+| A chip worth fabricating | All checks pass. With the macros mirrored and hold repaired to 0.3 ns after routing, slow-corner setup slack is 1.68 ns (from 0.27) and hold slack 0.30 ns (from 0.08), gds run 46278459989 on the v2.1 chip | Good. Both are past their targets (1 ns and 0.15 ns) |
 
 ## Decisions reviewed
 
@@ -37,7 +37,7 @@ The deadline is **2027-01-18**. That leaves nine weeks.
    the top gaps from trial 2 (below), and then the RTL only changes to fix bugs.
 2. **Hold margin comes before setup margin.** A chip that misses setup still works with a slower clock, which
    the demo board can supply. A chip that misses hold doesn't work at any clock. The flow now repairs hold to
-   0.2 ns after routing, and the SRAM macros are mirrored so their pins face the logic, which is worth 1.3 ns
+   0.3 ns after routing, and the SRAM macros are mirrored so their pins face the logic, which is worth 1.3 ns
    of setup slack on its own.
 3. **A stranger must be able to write firmware in minutes.** Judges may well try. `python -m splice.run` now
    runs any program on the golden model with no simulator installed, and the assembler reports the mistakes
@@ -82,12 +82,13 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 | Gap | Hurt | Candidate | Silicon? |
 |---|---:|---|---|
 | No compare or subtract against a 16-bit constant: every range check is 6-8 words | 3 of 4 | **Merged** (`0dbab4a`): `SUB`, `CMPUI` (9-bit constant, one word) and `CMPK` (16-bit constant in the next word). NEC receive 158 to 139 words, +4.0% area, setup 1.68 ns | Yes |
-| Four registers; `TO` borrowed as a fifth | 2 of 4 | More registers per context, or `TO` as a named general register when no wait is timed | Yes |
-| `TCAP` saturates at 1.31 ms | 2 of 4 | A prescaler field on the capture counter | Yes |
-| `CALL` is one level | 2 of 4 | A second return address per context | Yes |
-| No shift of `SR` by n | 2 of 4 | A shift-by-n instruction | Yes |
-| Timing constants change with the number of contexts | 2 of 4 | **Built** (branch `explore/v21-nctx`, awaiting the author): `NCTX` from the `.ctx` lines, and `delay n cycles`, refused unless whole slots | No |
+| Four registers; `TO` borrowed as a fifth | 2 of 4 | **Not done, frozen.** All six stress-trial protocols fitted in four registers, at a cost in words and in borrowed `TO`/`BC` (`lab/explore/stress-pool.md`, `stress-wild.md`) | Yes |
+| `TCAP` saturates at 1.31 ms | 2 of 4 | **Not done, frozen.** Long waits take an outer loop in firmware | Yes |
+| `CALL` is one level | 2 of 4 | **Built and dropped** (branch `explore/v21-call2`): it saved 11 words over three programs, and its gds run missed slow-corner setup by 0.237 ns on paths that don't pass through it (run 46182955419). Not worth re-closing timing for | Yes |
+| No shift of `SR` by n | 2 of 4 | **Not in silicon, frozen.** The assembler's `shr r, n` / `shl r, n` (b465421) expands to n one-bit shifts | Yes |
+| Timing constants change with the number of contexts | 2 of 4 | **Merged** (`57f7e17`): `NCTX` from the `.ctx` lines, and `delay n cycles`, refused unless whole slots. It found trial 2's NEC transmitter making 438-cycle pulses instead of 439 beside its receiver | No |
 | Name clashes when two programs share an image | 2 of 4 | **Done:** errors for a second label or `.equ`; later, local names per file | No |
+| AUX_OUT is 0 while stopped, so an active-low strobe on AUX is asserted and pulses at START | (stress trial, NAND) | **Built and dropped** (branch `explore/aux-idle`): a host register for the stopped level passed every functional check and 10 of 10 mutants, but both of its layouts failed slow-corner setup. The pin map now says to put an inverter or pull-up on such a pin | Yes |
 | Manchester and biphase receive | (found by the explorer) | **Adopted** from `explore/isa-code-rx`: +0.2% area | Yes |
 
 ## Schedule
@@ -116,4 +117,12 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
    badge were removed on 2026-11-28. A larger FPGA (ECP5 or Gowin) would take the full design, but needs a
    board.
 3. **Pad electricals are unknown** on CMOS5L, for every entrant.
-4. **Solo entry.** The schedule above has one week of slack, and the freeze date is what protects it.
+4. **The setup margin is sensitive to placement.** `main` closes with 1.68 ns of slow-corner setup slack, but
+   two small RTL changes since then (two-level `CALL`, and an AUX idle level) failed it by 0.24 and 0.39 ns on
+   paths that don't pass through the change, and a second layout of the AUX change, with its logic off every
+   flop-to-flop path, failed it again (gds 46303960946). In the second, all four worst endpoints (`cap_active`,
+   the capture unit's `post_left`, two engine registers) start at the program SRAM and carry two post-route
+   hold delay cells of about 0.6 ns each (gds 46187585691). Hold repair to 0.3 ns, which is what bought the hold
+   margin, is padding setup-critical paths. Any fix after the freeze has to be built and checked with this in
+   mind, and signoff should try a hold margin that doesn't push setup negative.
+5. **Solo entry.** The schedule above has one week of slack, and the freeze date is what protects it.

@@ -19,8 +19,8 @@ its own: the same mistake could be in both. The checks are built so that doesn't
 | Check | What it does | Where |
 |---|---|---|
 | Golden model | A separately written, cycle-exact Python model of the ISA and line fabric | `model/splice/model.py` |
-| Differential | 80 random programs, one and two contexts. Every output pin each cycle, and all architectural state every 16 cycles, model against RTL | `test/test.py` |
-| Coverage | 46 bins: every jump condition taken and not, every wait outcome, line mode, tick source and `.t` form, plus every instruction. A test fails if any is empty | `test/test.py` |
+| Differential | 104 random programs: 40 at one context, 40 at two, 24 at three or four. Every output pin each cycle, and all architectural state every 16 cycles, model against RTL | `test/test.py` |
+| Coverage | 93 bins: every jump condition taken and not, every wait outcome, line mode, tick source and `.t` form, every lane width of the shifts and `CRCW`, the line coder's modes in both directions, the three outcomes of each compare and subtract, plus every instruction. A test fails if any is empty | `test/test.py` |
 | Protocol tests | Programs loaded over SPI, against device models | `test/test_protocols.py` |
 | Interposing | Bit flip inside live UART, forced I2C NACK through the bridge | `test/test.py`, `test/test_protocols.py` |
 | Pass-through identity | Random traffic, including one-cycle pulses, through all pairs both ways. Output must equal input at exactly the latency in the spec (3 cycles, or 2 on a fast line) | `test/test.py` |
@@ -61,6 +61,11 @@ On v2 (branch `exp/v2` at 501eb31, 2026-11-11) the full list ran again, in four 
 can tell the mutant from the original, so they were removed from the list with a note in `mutate.sh` saying why.
 `mutate.sh` used to count a mutant whose run produced no results file as caught; it now reports it separately,
 after that hid one fully invalid run (which nothing in these docs relied on).
+
+On v2.1 (`main` at 22c6689, 2026-11-28) the full list ran again, in four shards: 128 mutants, 126 caught. The 2
+survivors were real test gaps: `CMPUI` with its constant cut to 8 bits, and `CRC` stepping on the wrong lane.
+Two directed tests were added (`test_cmpui_uses_all_nine_constant_bits`, `test_crc_steps_on_the_lane_it_names`),
+and rerunning both mutants against them confirmed they are now caught.
 
 ## What the checks found
 

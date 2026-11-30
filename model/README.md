@@ -1,6 +1,6 @@
 # model/
 
-The golden model and assembler for ISA v1 (`docs/architecture.md` section 5).
+The golden model and assembler for the SPLICE ISA, v2.1 (`docs/architecture.md` section 5).
 
 | Path | Contents |
 |---|---|

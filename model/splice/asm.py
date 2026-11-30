@@ -266,8 +266,17 @@ def _translate(mnemonic, args, flags, named, names, labels, pc, final):
         return [(op, {"line": num(args[0]), "tick": tick})]
     if op == "SIDE":
         return [(op, {"line": num(args[0])})]
+    if op in ("SHL", "SHR") and len(args) == 2:  # shr r0, 4: that many one-bit shifts, F the last bit out
+        n = num(args[1])
+        if not 1 <= n <= 16:
+            raise AsmError(f"{op.lower()} by {n}: the count must be 1 to 16")
+        return [(op, {"r": reg(args[0])})] * n
     if op in ("SHL", "SHR", "RAND"):
         return [(op, {"r": reg(args[0])})]
+    if op == "PUSHW":  # push, retrying while the FIFO is full. PUSH sets F when full but never clears it,
+        # so CMPU r0, r0 clears F first (and sets Z, which the caller loses). 3 words, 3 slots a try
+        return [("CMPU", {"a": key(OPERAND, "R0"), "b": key(OPERAND, "R0")}), ("PUSH", {}),
+                ("JMP", {"c": COND["F"], "to": pc})]
     if op in TABLE and not TABLE[op][1]:
         return [(op, {})]
     raise AsmError(f"unknown instruction {mnemonic}")

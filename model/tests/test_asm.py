@@ -217,6 +217,44 @@ def test_all_firmware_assembles():
             assert assemble(source.read()).words, path
 
 
+def test_shift_by_n_expands_to_n_one_bit_shifts():
+    prog = assemble("shr r2, 3\nshl r1, 16\nshl r0")
+    assert [decode(w) for w in prog.words] == [("SHR", {"r": 2})] * 3 + [("SHL", {"r": 1})] * 16 + [("SHL", {"r": 0})]
+    m = _run("ldi r0, 0x00F4\nshr r0, 3\nhalt", 12)  # 1111_0100 >> 3: the last bit out is bit 2, a 1
+    assert m.ctx[0].R[0] == 0x001E and m.ctx[0].F == 1
+    for bad in ("shr r0, 0", "shl r0, 17"):
+        try:
+            assemble(bad)
+        except AsmError:
+            continue
+        raise AssertionError(f"{bad} assembled")
+
+
+def test_pushw_waits_while_the_fifo_is_full():
+    source = """
+        ldi  r1, 0
+loop:   mov  sr, r1
+        {push}
+        add  r1, 1
+        cmpu r1, 10
+        jmp  nz, loop
+        halt
+"""
+    # Plain PUSH drops what doesn't fit; PUSHW keeps trying until the host makes room
+    m = _run(source.format(push="push"), 400)
+    assert [m.host_pop() for _ in range(9)] == list(range(8)) + [None]
+    model = Splice()
+    model.load(assemble(source.format(push="pushw")).words)
+    model.start()
+    for _ in range(400):
+        model.step()
+    got = [model.host_pop() for _ in range(9)]
+    assert got == list(range(8)) + [None], got  # full, and still waiting with 8 and 9
+    for _ in range(200):
+        model.step()
+    assert [model.host_pop() for _ in range(3)] == [8, 9, None]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in tests:
