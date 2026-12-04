@@ -26,7 +26,13 @@ Nothing else. Contexts: host 1. Device 2, one for each emulated device, running 
 
 ## Criteria
 
-Every test below passed on **RTL** (Icarus, cocotb 2.0.1) and on the golden model.
+**RTL: 8 tests, 8 pass, 0 fail** (Icarus 12, cocotb 2.0.1, each run with its own `SIM_BUILD` in parallel, 2026-12-04
+18:17-~20:20Z). Simulated time per test: dev_basic 92 ms, dev_srq_and_reset 82 ms, dev_tolerance 70 ms,
+dev_collision_and_resolution 301 ms (7,301 s wall), host_basic 69 ms, host_srq_and_autopoll 116 ms,
+host_address_resolution 223 ms, host_device_tolerance_and_errors 18 ms. **Golden model: 11 runs, 11 pass, 0 fail**
+(`models dev srq dreset tol coll hbasic hsrq hres htol herr`, rerun on the final files). After the RTL runs, the only
+test change was deleting an unused, mis-scoped "chip cells" log metric from `test_adb_host_basic`. No assertion
+changed, and the model run of that scenario on the final file passes.
 
 | Criterion (picks.md) | Result | Test(s) | Measured |
 |---|---|---|---|
@@ -39,7 +45,7 @@ Every test below passed on **RTL** (Icarus, cocotb 2.0.1) and on the golden mode
 | 2-8 data bytes | **Pass** | Host reads 2 and 8 bytes (`test_adb_host_basic`, Talk R1). The device sends 2, all its registers need | |
 | Device accepts host cells ±30% off | **Pass** | `test_adb_dev_tolerance` (×0.7 and ×1.3, every host time scaled) | Model scan: works from ×0.5 to ×1.5, fails at ×0.4 and ×1.7 (gap 4) |
 | SendReset, Flush, Listen R0-R3, Talk R0-R3 | **Pass** | `test_adb_dev_basic`, `test_adb_host_basic` | Talk R0 with no data gets no answer, as TN HW01 says |
-| SRQ: ~300 µs stop-bit hold, host detects and polls, R3 enable honoured | **Pass** | `test_adb_dev_srq_and_reset` (device holds, enable cleared and set by Listen R3 `$00`, both devices asking at once). `test_adb_host_srq_and_autopoll` (status bit, enable off, autopoll finds keyboard → mouse → keyboard) | Device's hold 300.14 µs from the stop bit's fall |
+| SRQ: ~300 µs stop-bit hold, host detects and polls, R3 enable honoured | **Pass** | `test_adb_dev_srq_and_reset` (device holds, enable cleared and set by Listen R3 `$00`, both devices asking at once). `test_adb_host_srq_and_autopoll` (status bit, enable off, autopoll finds keyboard → mouse → keyboard) | Device's hold 300.14-300.16 µs from the stop bit's fall (RTL) |
 | Collision: low while driving high → abort, mark moved/collided | **Pass** | `test_adb_dev_collision_and_resolution` (a jammer inside the keyboard's answer: it lets go and doesn't drive again for 2 ms, keeps its data, refuses the next Listen R3 `$FE`, accepts it after one whole packet). `test_adb_host_device_tolerance_and_errors` (the host flags the cut frame 0x40, then gets the key whole on the retry) | |
 | Full address resolution, two devices at 3, handler changes incl. `$FE`, conditional move | **Pass** | `test_adb_host_address_resolution` (chip host, a reference keyboard and two reference mice. Two rounds with seeds chosen so that each mouse wins once. Then handlers 2, 4, `$FF`, `$FD`, 1 and a `$FE` move). `test_adb_dev_collision_and_resolution` (reference host, the chip's mouse and a reference mouse at 3. Two rounds, the chip wins one and loses one. Then the chip's handler changes) | Walk: Talk R3 1-15, then moves 3→14, 3→13, back 13→3. Both mice answer Talk R0 at their new addresses |
 | Interop: a real Mac / IIgs, a real keyboard and mouse, 10 minutes | **Not testable in simulation** | | No board or silicon. 10 minutes is 3·10¹⁰ cycles, about 70 days at the RTL's ~5,000 cycles/s |
@@ -110,7 +116,7 @@ the make at 53 ms of simulated time, not a test failure. The rerun passed.
 
 ```
 cd test
-make -B COCOTB_TEST_MODULES=test_t3_adb           # all 8, serially: several hours on Icarus
+make -B COCOTB_TEST_MODULES=test_t3_adb           # all 8, serially: about 5 hours on Icarus (the collision test alone is 2 h)
 make SIM_BUILD=sim_build/adb_X COCOTB_TEST_MODULES=test_t3_adb COCOTB_TEST_FILTER='test_adb_host_basic$'   # one
 ../.venv/bin/python test_t3_adb.py models dev srq dreset tol coll hbasic hsrq hres htol herr   # golden model
 ```
