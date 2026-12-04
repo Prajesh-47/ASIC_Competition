@@ -1,0 +1,433 @@
+# SPDX-FileCopyrightText: © 2026 Prajesh-47
+# SPDX-License-Identifier: Apache-2.0
+#
+# Blind trial 3, Primary 2: a SpaceWire link (lab/trial3/picks.md, lab/trial3/spacewire.md). Firmware only,
+# on the frozen v2.1 chip: model/firmware/trial3_spacewire.s.
+#
+# The reference node below is written from ECSS-E-ST-50-12C (31 July 2008; the clause numbers are that
+# issue's) and from the pass criteria in picks.md, not from the firmware. It runs on the golden model
+# (ModelBench, `python test_t3_spacewire.py`) and on RTL through cocotb (RtlBench):
+#   cd test && make -B COCOTB_TEST_MODULES=test_t3_spacewire
+# Kept out of the default module list.
+
+import os
+import random
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from test_stress_wild import (HAVE_COCOTB, FW, Host, ModelBench, RtlBench, cocotb_test, pad,  # noqa: E402
+                              run_model)
+from splice.asm import assemble  # noqa: E402
+
+CYCLE_NS = 20
+
+# ---------------------------------------------------------------------------------------------- standard
+# 7.2  data character: P, flag 0, 8 data bits LSB first. 7.3 control character: P, flag 1, two code bits,
+#      sent in this order: FCT 1 0 0, EOP 1 0 1, EEP 1 1 0, ESC 1 1 1 (after P). NULL = ESC FCT; a
+#      time-code is ESC and a data character (T0-T5 time, T6-T7 control flags).
+# 7.4  odd parity over the previous character's data or control bits, the parity bit and the flag.
+# 7.5  after reset D and S are 0; the first bit sent is a parity bit of 0, so S moves first.
+# 7.7.? / 8.4.? the receiver recovers the clock as D xor S.
+# 8.3  FCT = room for 8 more N-chars; credit kept by the transmitter, max 56; an FCT that would take it past
+#      56 is a credit error. The receiver counts outstanding N-chars (max 56); an N-char with none
+#      outstanding is a credit error. Priority: time-code, FCT, N-char, NULL.
+# 8.5.2 states: ErrorReset (6.4 us), ErrorWait (12.8 us), Ready, Started (12.8 us), Connecting (12.8 us),
+#      Run. 8.5.3.2 gotNULL = 011101000 received; parity, escape errors only after it. gotFCT valid in
+#      Connecting and Run; N-chars and time-codes only in Run.
+# 8.9.2.1 disconnect: no transition on D or S for 850 ns nominal, after the first one.
+# 8.11.2 disconnect timeout 727 to 1000 ns. 8.11.3 6.4 us: 5.82 to 7.22 us; 12.8 us: 11.64 to 14.33 us.
+# 8.11.1 on reset, S goes low before D (no simultaneous transitions).
+# 6.? minimum signalling rate 2 Mb/s; link start at 10 Mb/s (the picks: 10 +-1 Mb/s).
+
+FCT, EOP, EEP, ESC = "FCT", "EOP", "EEP", "ESC"
+CODE_BITS = {FCT: (0, 0), EOP: (0, 1), EEP: (1, 0), ESC: (1, 1)}
+CODE_OF = {v: k for k, v in CODE_BITS.items()}
+DISCONNECT_NS = 850
+T_RESET, T_WAIT = 6400, 12800  # ns
+
+# pins on the chip
+DOUT, PA, DIN, SIN, SOUT, PB, G0, G1 = 0, 1, 2, 3, 4, 5, 6, 7
+
+
+def parity(bits):
+    return sum(bits) & 1
+
+
+class SpwNode:
+    """A SpaceWire link interface: DS transmitter and receiver, exchange-level state machine, credit, and a
+    host that has `buffer` N-chars of room (None: it takes characters as fast as they come). Its data
+    output drives the chip's Din/Sin; it watches the chip's Dout/Sout. Times are in clock cycles of the
+    bench (20 ns)."""
+
+    def __init__(self, bit=24.0, start=True, autostart=False, buffer=None, name="node", disconnect_ns=850):
+        self.bit, self.name = float(bit), name
+        self.link_start, self.autostart = start, autostart
+        self.buffer = buffer
+        self.disc = disconnect_ns / CYCLE_NS
+        self.t = 0
+        self.log = []                 # (cycle, event)
+        self.states = []              # (cycle, state)
+        self.rx = []                  # received N-chars: int, EOP, EEP
+        self.rx_tc = []               # (cycle, time-code)
+        self.errors = []              # (cycle, kind) detected by this node
+        self.tx_queue = []            # N-chars to send: ints, EOP, EEP
+        self.tc_queue = []            # time-codes to send
+        self.raw_queue = []           # characters to send before anything else, for error injection
+        self.flip_next_parity = 0
+        self.unplugged = False
+        # the chip's transmitter as seen at this node
+        self.chip_bits = []           # (cycle, D) per bit, from D xor S
+        self.chip_edges = []          # (cycle, D, S) every change
+        self.simultaneous = []        # cycles where D and S changed together
+        self.prev_ds = (0, 0)
+        self.d = self.s = 0
+        self.enter("ErrorReset", 0)
+
+    # ------------------------------------------------------------------ exchange level (8.5.2)
+    def enter(self, state, t, why=None):
+        self.state, self.since = state, t
+        self.states.append((t, state, why))
+        if state == "ErrorReset":
+            self.tx_reset(t)
+            self.rx_enabled = False
+            self.credit = 0           # 8.3
+            self.outstanding = 0
+            self.got_null = False
+            self.sent_null = False
+            if getattr(self, "packet_open", False):  # the host's partial packet ends with EEP (8.9.4)
+                self.rx.append(EEP)
+            self.packet_open = False
+            self.tx_open = False
+        elif state in ("ErrorWait", "Ready"):
+            self.rx_enable(t)
+        elif state == "Started":
+            self.tx_start(t)
+        elif state == "Run":
+            pass
+
+    def error(self, t, kind):
+        self.errors.append((t, kind))
+        if self.state != "ErrorReset":
+            self.enter("ErrorReset", t, kind)
+
+    def timers(self, t):
+        def dt():
+            return (t - self.since) * CYCLE_NS
+        if self.state == "ErrorReset" and dt() >= T_RESET:
+            self.enter("ErrorWait", t)
+        elif self.state == "ErrorWait" and dt() >= T_WAIT:
+            self.enter("Ready", t)
+        if self.state == "Ready" and (self.link_start or (self.autostart and self.got_null)):
+            self.enter("Started", t)
+        if self.state == "Started":
+            if self.got_null and self.sent_null:
+                self.enter("Connecting", t)
+            elif dt() >= T_WAIT:
+                self.error(t, "started timeout")
+        elif self.state == "Connecting" and dt() >= T_WAIT:
+            self.error(t, "connecting timeout")
+
+    def deadline(self):
+        ends = {"ErrorReset": T_RESET, "ErrorWait": T_WAIT, "Started": T_WAIT, "Connecting": T_WAIT}
+        if self.state in ends:
+            return self.since + int(ends[self.state] / CYCLE_NS + 0.999)
+        return None
+
+    # ------------------------------------------------------------------ transmitter (8.4.4)
+    def tx_reset(self, t):
+        self.tx_on = False
+        self.tx_bits = []
+        self.tx_last_par = 0          # so the first parity bit is 0 (7.5)
+        self.next_tx = None
+        # S low first, then D a bit later (8.11.1)
+        if self.s:
+            self.s = 0
+            self.d_off_at = t + max(1, int(self.bit))
+        else:
+            self.d = 0
+            self.d_off_at = None
+
+    def tx_start(self, t):
+        self.tx_on = True
+        self.next_tx = t + 1
+        self.tx_time = float(t + 1)
+
+    def char_bits(self, char, force_p=None):
+        """(bits, parity of its data or control bits) for one character, after the last one sent."""
+        if isinstance(char, int):
+            code = [(char >> k) & 1 for k in range(8)]
+            flag = 0
+        else:
+            code = list(CODE_BITS[char])
+            flag = 1
+        p = 1 ^ self.tx_last_par ^ flag
+        if force_p is not None:
+            p = force_p
+        if self.flip_next_parity:
+            self.flip_next_parity -= 1
+            p ^= 1
+        self.tx_last_par = parity(code)
+        return [p, flag] + code
+
+    def next_chars(self):
+        """What the transmitter sends next, by state and priority (8.3, 8.4.4)."""
+        if self.raw_queue:
+            return [self.raw_queue.pop(0)]
+        if self.state == "Started":
+            self.sent_null = True
+            return [ESC, FCT]
+        if self.state in ("Connecting", "Run"):
+            if self.state == "Run" and self.tc_queue:
+                return [ESC, ("TC", self.tc_queue.pop(0))]
+            room = 10**9 if self.buffer is None else self.buffer - len(self.rx_pending())
+            if self.outstanding <= 48 and room >= self.outstanding + 8:
+                self.outstanding += 8
+                return [FCT]
+            if self.state == "Run" and self.tx_queue and self.credit > 0:
+                c = self.tx_queue.pop(0)
+                self.credit -= 1
+                self.tx_open = c not in (EOP, EEP)
+                return [c]
+        return [ESC, FCT]
+
+    def rx_pending(self):
+        return []
+
+    def tx_step(self, t):
+        if self.d_off_at is not None and t >= self.d_off_at:
+            self.d, self.d_off_at = 0, None
+        if not self.tx_on or t < self.next_tx:
+            return
+        if not self.tx_bits:
+            for c in self.next_chars():
+                if isinstance(c, tuple):       # the data character of a time-code: P = 1 (7.3)
+                    self.tx_bits += self.char_bits(c[1])
+                else:
+                    self.tx_bits += self.char_bits(c)
+        b = self.tx_bits.pop(0)
+        if b == self.d:
+            self.s ^= 1
+        else:
+            self.d = b
+        self.tx_time += self.bit
+        self.next_tx = int(round(self.tx_time))
+
+    # ------------------------------------------------------------------ receiver (8.4.5, 8.5.3)
+    def rx_enable(self, t):
+        if not self.rx_enabled:
+            self.rx_enabled = True
+            self.first_bit = False
+            self.shift = []
+            self.rx_mode = "search"
+
+    def rx_bit(self, t, b):
+        self.first_bit = True
+        if self.rx_mode == "search":
+            self.shift = (self.shift + [b])[-9:]
+            if self.shift == [0, 1, 1, 1, 0, 1, 0, 0, 0]:
+                self.got_null = True
+                self.log.append((t, "gotNULL"))
+                # in step: the 9th bit was the next character's parity bit; its window so far is the
+                # FCT's two 0s and that 0
+                self.rx_mode, self.win, self.pending, self.escaped = "F", 0, None, False
+            return
+        if self.rx_mode == "P":
+            self.win ^= b
+            self.rx_mode = "F"
+        elif self.rx_mode == "F":
+            self.win ^= b
+            if self.win != 1:
+                self.error(t, "parity")
+                return
+            if self.pending is not None:
+                self.act(t, self.pending)
+                if not self.rx_enabled:
+                    return
+            self.flag, self.code, self.rx_mode = b, [], "code"
+        else:
+            self.code.append(b)
+            if len(self.code) == (2 if self.flag else 8):
+                self.pending = CODE_OF[tuple(self.code)] if self.flag else sum(
+                    v << k for k, v in enumerate(self.code))
+                self.win = parity(self.code)
+                self.rx_mode = "P"
+
+    def act(self, t, ch):
+        """A character whose parity has been checked (8.4.3)."""
+        self.log.append((t, ch))
+        if self.escaped:
+            self.escaped = False
+            if ch == FCT:
+                return self.got_char(t, "NULL")
+            if isinstance(ch, int):
+                return self.got_char(t, ("TC", ch))
+            return self.error(t, "escape")
+        if ch == ESC:
+            self.escaped = True
+            return
+        self.got_char(t, ch)
+
+    def got_char(self, t, ch):
+        s = self.state
+        if ch == "NULL":
+            if not self.got_null:
+                self.got_null = True
+            return
+        if ch == FCT:
+            if s not in ("Connecting", "Run"):
+                return self.error(t, "sequence: FCT")
+            if self.credit > 48:
+                return self.error(t, "credit: FCT past 56")
+            self.credit += 8
+            if s == "Connecting":
+                self.enter("Run", t)
+            return
+        if s != "Run":
+            return self.error(t, f"sequence: {ch}")
+        if isinstance(ch, tuple):
+            self.rx_tc.append((t, ch[1]))
+            return
+        if self.outstanding == 0:
+            return self.error(t, "credit: N-char")
+        self.outstanding -= 1
+        self.rx.append(ch)
+        self.packet_open = ch not in (EOP, EEP)
+
+    # ------------------------------------------------------------------ bench interface
+    def step(self, t, out, oe):
+        self.t = t
+        d, s = pad(out, oe, DOUT, 0), pad(out, oe, SOUT, 0)
+        if self.unplugged:
+            d, s = 1, 1               # LVDS fail-safe (6.?)
+        if (d, s) != self.prev_ds:
+            pd, ps = self.prev_ds
+            self.chip_edges.append((t, d, s))
+            if d != pd and s != ps:
+                self.simultaneous.append(t)
+            elif self.rx_enabled:
+                self.chip_bits.append((t, d))
+                self.last_edge = t
+                self.rx_bit(t, d)
+            else:
+                self.last_edge = t
+            self.prev_ds = (d, s)
+        if self.rx_enabled and self.first_bit and t - self.last_edge > self.disc:
+            self.error(t, "disconnect")
+        self.timers(t)
+        self.tx_step(t)
+        dd, ss = (1, 1) if self.unplugged else (self.d, self.s)
+        return 0xFF & ~((1 << DIN) | (1 << SIN)) | dd << DIN | ss << SIN
+
+    def wake(self, t):
+        times = [x for x in (self.next_tx if self.tx_on else None, self.deadline(), self.d_off_at) if x is not None]
+        if self.rx_enabled and self.first_bit:
+            times.append(self.last_edge + int(self.disc) + 1)
+        return min(times) if times else None
+
+
+# ---------------------------------------------------------------------------------------------- chip side
+def spw_image(bit=24):
+    with open(os.path.join(FW, "trial3_spacewire.s"), encoding="utf-8") as f:
+        return assemble(f.read(), {"BIT": bit})
+
+
+SETUP = dict(nctx=3, push=0b01 << 2 | 0b01 << 4)  # T and W push into link 0; R pushes to the host
+# R pulls link 0 (sel 1), T pulls the host (sel 0)
+SETUP["pull"] = 0b01
+
+
+def decode_host(words):
+    """The chip's receive words, as N-chars and events."""
+    out, k = [], 0
+    while k < len(words):
+        w = words[k]
+        if w & 0xFF == 0:
+            out.append(w >> 8)
+        elif w == 1:
+            out.append(EOP)
+        elif w == 2:
+            out.append(EEP)
+        elif w == 3 and k + 1 < len(words):
+            k += 1
+            out.append(("TC", words[k] >> 8))
+        elif w == 4:
+            out.append("fct")
+        elif w == 0x10:
+            out.append("run")
+        elif w & 0xF0 == 0x20:
+            out.append(("reset", w))
+        else:
+            out.append(("?", w))
+        k += 1
+    return out
+
+
+class ChipHost(Host):
+    """The chip's host: sends FCT grants (its buffer is this host), N-chars and time-codes, and reads
+    what the chip received."""
+
+    def __init__(self, bench):
+        super().__init__(bench)
+        self.events = []
+
+    def take(self):
+        got, self.got = self.got, []
+        self.events += decode_host(got)
+        return got
+
+
+def tx_words(chars):
+    out = []
+    for c in chars:
+        if isinstance(c, int):
+            out.append(c)
+        elif c == EOP:
+            out.append(0x202)
+        elif c == EEP:
+            out.append(0x201)
+        elif c == "FCT":
+            out.append(0x200)
+        elif isinstance(c, tuple):
+            out.append(0x100 | c[1])
+    return out
+
+
+async def run_link(bench, node, cycles, host=None, grants=2, send=(), poll=400):
+    """Grant `grants` FCTs, send `send` (host words), then keep the receive side drained for `cycles`,
+    granting another FCT for every 8 N-chars read."""
+    host = host or ChipHost(bench)
+    words = ["FCT"] * grants + list(send)
+    pending = tx_words(words)
+    got_nchars = 0
+    end = bench.now() + cycles
+    while bench.now() < end:
+        pending = await host.exchange(pending)
+        host.take()
+        n = sum(1 for e in host.events if isinstance(e, int) or e in (EOP, EEP))
+        while n - got_nchars >= 8:
+            got_nchars += 8
+            pending.append(0x200)
+        await bench.wait(poll)
+    return host
+
+
+def model_bench(node, bit=24):
+    return ModelBench(spw_image(bit), node, **SETUP)
+
+
+def run_on_model(node, scenario, bit=24):
+    return run_model(scenario(model_bench(node, bit)))
+
+
+if __name__ == "__main__":
+    node = SpwNode(bit=24)
+
+    async def scen(bench):
+        host = await run_link(bench, node, 40000)
+        return host
+
+    host = run_on_model(node, scen)
+    print("node states", node.states[:12])
+    print("node errors", node.errors[:10])
+    print("chip events", host.events[:20])
