@@ -426,7 +426,9 @@ class RtModels(Agent):
     answers), flags=status bits, vector=word, data=function(subaddress, n) -> words)}. Each decodes the chip's
     command bursts and answers per 1553B; broadcast (31) messages get no status. Records every message as
     the RTs saw it, the intermessage gaps the BC left, and how long the BC waited before its next command
-    when no one answered."""
+    when no one answered. fault= injects an error into the RT's reply: "parity" (status parity), "dparity"
+    (the last data word's parity), "addr" (the status carries another address), "short" (one data word
+    fewer), "long" (one more)."""
 
     def __init__(self, bus, rts, seed=2):
         self.bus, self.rts, self.rng = bus, rts, random.Random(seed)
@@ -447,7 +449,16 @@ class RtModels(Agent):
         if cfg.get("delay") is None:
             return after, False
         start = after + round(cfg["delay"] * US) - 3 * HALF
-        ws = [W(a << 11 | cfg.get("flags", 0), "cmd")] + [W(v, "data") for v in words]
+        if cfg.get("flags", 0) & BUSY:              # busy: the status word alone
+            words = []
+        fault = cfg.get("fault")                     # injected for the BC's error tests
+        if fault == "short" and words:
+            words = words[:-1]
+        elif fault == "long":
+            words = list(words) + [0x5555]
+        addr = a ^ 1 if fault == "addr" else a
+        ws = [W(addr << 11 | cfg.get("flags", 0), "cmd", parity_flip=int(fault == "parity"))]
+        ws += [W(v, "data", parity_flip=int(fault == "dparity" and k == len(words) - 1)) for k, v in enumerate(words)]
         ch, marks = waveform(ws, start, cfg.get("jitter", 0), self.rng)
         self.bus.add(bus, ch)
         return marks[-1][1], True
@@ -487,10 +498,12 @@ class RtModels(Agent):
                 entry["answered"].append(b)
             else:
                 answered = False
+            if b in self.rts and (self.rts[b].get("fault") or self.rts[b].get("flags", 0) & BUSY):
+                answered = False                # the receiving RT saw a bad transfer: no status (4.4.3.6)
             if answered and rt in self.rts:
                 self.received[rt].append((cmd, data))
                 self.last_cmd[rt] = cmd
-                end, ok = self.answer(burst.bus, rt, [], end)
+                end, answered = self.answer(burst.bus, rt, [], end)
                 entry["answered"].append(rt)
             elif answered and rt == 31:
                 for a in self.rts:
@@ -1020,6 +1033,138 @@ def sc_jitter_check(want):
     return check
 
 
+def sc_jitter160():
+    """BC->RT messages of 1, 4 and 32 words with every zero crossing moved up to 160 ns (8 cycles) from where
+    it belongs after the previous crossing (1553B's receiver figure is 150 ns)."""
+    steps, feed, want = sc_jitter(n=12, jitter=8, seed=3)
+    return steps, feed, sc_jitter_check(want)
+
+
+def sc_jitter_grid(jitter=4):
+    """The harder reading: every crossing up to `jitter` cycles from an ideal grid, so one interval can be off
+    by twice that. Reported, not required."""
+    steps, feed, want = sc_jitter(n=12, jitter=jitter, grid=True, seed=4)
+    return steps, feed, sc_jitter_check(want)
+
+
+class RtRef:
+    """What a 1553B RT at address `rt` answers, kept from the standard (status flags, last command), for the
+    random message mix. Each method returns (BC steps, the chip's expected words, the expected host record or
+    None) and updates the state."""
+
+    def __init__(self, rt, rng, jitter):
+        self.rt, self.rng, self.jitter = rt, rng, jitter
+        self.flags, self.last = 0, None
+        self.feed = []
+
+    def words(self, n):
+        return [self.rng.getrandbits(16) for _ in range(n)]
+
+    def opt(self):
+        return dict(gap=self.rng.uniform(4.0, 20.0), jitter=self.jitter)
+
+    def bc_rt(self):
+        wc = self.rng.randrange(32)
+        n, data, cmd = wc or 32, None, command(self.rt, 0, self.rng.randrange(1, 31), wc)
+        data = self.words(n)
+        self.flags, self.last = 0, cmd
+        return [send(W(cmd, "cmd"), *dws(data), **self.opt()), chip(1)], [status(self.rt)], (cmd, data, 0xA000 | n)
+
+    def rt_bc(self):
+        wc = self.rng.randrange(32)
+        n, cmd = wc or 32, command(self.rt, 1, self.rng.randrange(1, 31), wc)
+        data = self.words(n)
+        self.feed += data
+        self.flags, self.last = 0, cmd
+        return ([send(W(cmd, "cmd"), **self.opt()), chip(1 + n)], [status(self.rt)] + [("data", v) for v in data],
+                (cmd, [], 0xA000 | n))
+
+    def mode(self):
+        code = self.rng.choice([1, 2, 8, 16, 17, 18])
+        sa = self.rng.choice([0, 31])
+        tr = 0 if code == 17 else 1
+        cmd = command(self.rt, tr, sa, code)
+        if code == 2:                       # Transmit Status Word: the status as it was, nothing changes
+            return [send(W(cmd, "cmd"), **self.opt()), chip(1)], [status(self.rt, self.flags)], (cmd, [], 0xA000)
+        if code == 18:                      # Transmit Last Command: likewise, plus the last command
+            last = self.last if self.last is not None else 0
+            return ([send(W(cmd, "cmd"), **self.opt()), chip(2)], [status(self.rt, self.flags), ("data", last)],
+                    (cmd, [], 0xA001))
+        self.flags, self.last = 0, cmd
+        if code == 17:                      # Synchronize with data word
+            d = self.words(1)
+            return [send(W(cmd, "cmd"), *dws(d), **self.opt()), chip(1)], [status(self.rt)], (cmd, d, 0xA001)
+        if code == 16:                      # Transmit Vector Word
+            v = self.words(1)
+            self.feed += v
+            return ([send(W(cmd, "cmd"), **self.opt()), chip(2)], [status(self.rt), ("data", v[0])],
+                    (cmd, [], 0xA001))
+        return [send(W(cmd, "cmd"), **self.opt()), chip(1)], [status(self.rt)], (cmd, [], 0xA000)
+
+    def broadcast(self):
+        if self.rng.random() < 0.5:
+            wc = self.rng.randrange(32)
+            n, cmd = wc or 32, command(31, 0, self.rng.randrange(1, 31), wc)
+            data = self.words(n)
+            rec = (cmd, data, 0xB000 | n)
+            st = [send(W(cmd, "cmd"), *dws(data), **self.opt()), chip(0, timeout=14)]
+        else:
+            cmd = command(31, 1, self.rng.choice([0, 31]), self.rng.choice([1, 8]))
+            rec = (cmd, [], 0xB000)
+            st = [send(W(cmd, "cmd"), **self.opt()), chip(0, timeout=14)]
+        self.flags, self.last = BCR, cmd
+        return st, [], rec
+
+    def other(self):
+        a = self.rng.choice([a for a in range(31) if a != self.rt])
+        wc = self.rng.randrange(32)
+        n = wc or 32
+        if self.rng.random() < 0.5:
+            cmd = command(a, 0, self.rng.randrange(1, 31), wc)
+            st = [send(W(cmd, "cmd"), *dws(self.words(n)), **self.opt()), chip(0, timeout=14)]
+        else:
+            cmd = command(a, 1, self.rng.randrange(1, 31), wc)
+            st = [send(W(cmd, "cmd"), **self.opt()),
+                  reply(W(a << 11, "cmd"), *dws(self.words(n)), delay=self.rng.uniform(4.0, 12.0),
+                        jitter=self.jitter),
+                  chip(0, timeout=14)]
+        return st, [], None
+
+    def bad_parity(self):
+        wc = self.rng.randrange(1, 32)
+        cmd = command(self.rt, 0, self.rng.randrange(1, 31), wc)
+        data = dws(self.words(wc))
+        k = self.rng.randrange(wc)
+        data[k].parity_flip = 1
+        self.flags, self.last = ME, cmd
+        return [send(W(cmd, "cmd"), *data, **self.opt()), chip(0, timeout=14)], [], (cmd, None, 0xE100 | k)
+
+
+def sc_stress(n=100, seed=7, jitter=8):
+    """A random mix of `n` messages, every crossing moved up to `jitter` cycles, BC gaps 4-20 us, model RTs
+    answering 4-12 us late: BC->RT and RT->BC of every count, every required mode code on subaddress 0 and 31,
+    broadcasts, other RTs' messages, and receives with a parity error. Checks every answer against RtRef and
+    every response time (4-12 us)."""
+    rng = random.Random(seed)
+    ref = RtRef(5, rng, jitter)
+    kinds = [ref.bc_rt] * 3 + [ref.rt_bc] * 3 + [ref.mode] * 3 + [ref.broadcast, ref.other, ref.other, ref.bad_parity]
+    steps, answers, records = [], [], []
+    for _ in range(n):
+        st, ans, rec = rng.choice(kinds)()
+        steps += st
+        answers.append(ans)
+        if rec:
+            records.append(rec)
+
+    def check(r):
+        r.check_clean()
+        assert r.answers() == answers, [(k, a, b) for k, (a, b) in enumerate(zip(r.answers(), answers)) if a != b][:3]
+        assert len(r.records) == len(records), (len(r.records), len(records))
+        got = [(c, d if want[1] is not None else None, x) for (c, d, x), want in zip(r.records, records)]
+        assert got == records, [(k, a, b) for k, (a, b) in enumerate(zip(got, records)) if a != b][:3]
+    return steps, ref.feed, check
+
+
 @cocotb_test()
 async def test_rt_first_frame(dut):
     """BC->RT, RT->BC and another RT's message: the first full frames on RTL."""
@@ -1028,12 +1173,285 @@ async def test_rt_first_frame(dut):
     dut._log.info(f"response times {r.responses()} us")
 
 
+
+async def rt_rtl(dut, sc, **kw):
+    await rtl_reset(dut)
+    r = await run_scenario_rtl(dut, sc, **kw)
+    rs = r.responses()
+    if rs:
+        dut._log.info(f"{len(rs)} responses, {min(rs):.2f}-{max(rs):.2f} us (mid-parity to mid-sync)")
+    return r
+
+
+@cocotb_test()
+async def test_rt_formats(dut):
+    """BC->RT, RT->BC (1 and 32 words, count 0 = 32), broadcast, RT->RT receiving and transmitting."""
+    await rt_rtl(dut, sc_formats)
+
+
+@cocotb_test()
+async def test_rt_mode_codes(dut):
+    """Transmit Status Word, Transmit Last Command, Synchronize with and without data, Reset, Transmit Vector
+    Word, on subaddress 0 and 31, and broadcast."""
+    await rt_rtl(dut, sc_modes)
+
+
+@cocotb_test()
+async def test_rt_status_flags(dut):
+    """Service Request, Busy, Subsystem Flag and Terminal Flag from the test's pins, and Busy's status-only."""
+    await rt_rtl(dut, sc_flags)
+
+
+@cocotb_test()
+async def test_rt_errors(dut):
+    """Bad sync, Manchester, parity, bit count, word count high and low, gaps, data after a transmit command:
+    no status, Message Error; an invalid command is ignored."""
+    await rt_rtl(dut, sc_errors)
+
+
+@cocotb_test()
+async def test_rt_supersede_and_other_rts(dut):
+    """A superseding command is obeyed; other RTs' commands and their data words are ignored."""
+    await rt_rtl(dut, sc_supersede)
+
+
+@cocotb_test()
+async def test_rt_jitter_160ns(dut):
+    """Receive with every zero crossing up to 160 ns off (1553B: 150 ns)."""
+    await rt_rtl(dut, sc_jitter160)
+
+
+@cocotb_test()
+async def test_rt_random_mix(dut):
+    """100 random messages at 160 ns jitter: answers, records and every response time."""
+    await rt_rtl(dut, sc_stress)
+
+
+# ------------------------------------------------------------------ running the chip's BC
+def parse_bc(words):
+    """The BC's host records: the words the RTs sent (0xFFFF twice for one), then 0xFFFF and a result."""
+    out, cur, k = [], [], 0
+    while k + 1 < len(words):
+        if words[k] == 0xFFFF and words[k + 1] == 0xFFFF:
+            cur.append(0xFFFF)
+            k += 2
+        elif words[k] == 0xFFFF:
+            out.append((cur, words[k + 1]))
+            cur, k = [], k + 2
+        else:
+            cur.append(words[k])
+            k += 1
+    return out
+
+
+def bc_msg(cmd, data=(), gap=0):
+    """One message for the chip's BC: header (extra gap in us), the command, the BC's data words."""
+    return [gap & 0xFFF, cmd] + list(data)
+
+
+def bc_rtrt(cmd_rx, cmd_tx, gap=0):
+    return [0x8000 | gap & 0xFFF, cmd_rx, cmd_tx]
+
+
+class BcRun:
+    def __init__(self, bus, rts, got):
+        self.bus, self.rts, self.got = bus, rts, got
+        self.records = parse_bc(got)
+
+    def check_clean(self):
+        assert not self.rts.errors, self.rts.errors[:5]
+        assert not self.bus.errors, self.bus.errors[:5]
+        assert not self.bus.both_high, self.bus.both_high[:5]
+        assert self.rts.worst <= 1, self.rts.worst
+        assert all(g >= 4.0 for g in self.rts.gaps), min(self.rts.gaps)
+
+
+def bc_parts(rts, seed):
+    bus = Bus()
+    models = RtModels(bus, rts, seed)
+    bus.agents.append(models)
+    return bus, models, firmware("trial3_1553_bc.s")
+
+
+def bc_done(host, n):
+    return lambda: len(parse_bc(host.got)) >= n
+
+
+def bc_on_model(msgs, rts, seed=2, limit=10**7):
+    bus, models, prog = bc_parts(rts, seed)
+    bench = ModelBench(prog, bus)
+    host = Host(bench)
+    host.feed = [w for m in msgs for w in m]
+    run_model(host.run_until(bc_done(host, len(msgs)), limit=limit))
+    return BcRun(bus, models, host.got)
+
+
+async def bc_on_rtl(dut, msgs, rts, seed=2, limit=10**7):
+    bus, models, prog = bc_parts(rts, seed)
+    bench = await RtlBench(dut, bus).setup(prog)
+    host = Host(bench)
+    host.feed = [w for m in msgs for w in m]
+    try:
+        await host.run_until(bc_done(host, len(msgs)), limit=limit)
+    finally:
+        await bench.close()
+    return BcRun(bus, models, host.got)
+
+
+def model_data(a, sa, n):
+    return [(a << 12 | sa << 6 | k) & 0xFFFF for k in range(n)]
+
+
+def sc_bc_formats():
+    """The chip as BC, model RTs 3 (answers in 6 us), 9 (11.5 us) and 12 (4.2 us; flags SRQ): BC->RT of 2 and
+    32 (count 0) words, RT->BC of 3 and 32, every required mode code on subaddress 0 and 31, broadcast
+    receive and broadcast Synchronize, RT->RT (3 receives from 9) and broadcast RT->RT, and a message to an
+    RT that isn't there (no response). Checks what every RT received, the BC's records, its gaps (4 us at
+    least) and its words (25 ns)."""
+    rts = {3: dict(delay=6.0), 9: dict(delay=11.5, vector=0x0BEE), 12: dict(delay=4.2, flags=SRQ)}
+    big = [(k * 0x0777 + 0x0101) & 0xFFFF for k in range(32)]
+    msgs = [bc_msg(command(3, 0, 1, 2), [0x1234, 0xFFFF]),
+            bc_msg(command(12, 0, 2, 0), big),
+            bc_msg(command(9, 1, 3, 3)),
+            bc_msg(command(12, 1, 4, 0), gap=10),
+            bc_msg(command(9, 1, 0, 2)),                   # Transmit Status Word
+            bc_msg(command(9, 1, 31, 18)),                 # Transmit Last Command
+            bc_msg(command(3, 1, 0, 1)),                   # Synchronize
+            bc_msg(command(3, 0, 31, 17), [0x5A5A]),       # Synchronize with data
+            bc_msg(command(9, 1, 0, 16)),                  # Transmit Vector Word
+            bc_msg(command(12, 1, 31, 8)),                 # Reset Remote Terminal
+            bc_msg(command(31, 0, 5, 3), [7, 8, 9]),       # broadcast
+            bc_msg(command(31, 1, 0, 1)),                  # broadcast Synchronize
+            bc_rtrt(command(3, 0, 6, 4), command(9, 1, 7, 4)),
+            bc_rtrt(command(31, 0, 8, 2), command(12, 1, 9, 2)),
+            bc_msg(command(20, 1, 1, 1)),                  # nobody there
+            bc_msg(command(3, 1, 0, 2))]
+    want = [([3 << 11], 0xA001),
+            ([12 << 11 | SRQ], 0xA001),
+            ([9 << 11] + model_data(9, 3, 3), 0xA004),
+            ([12 << 11 | SRQ] + model_data(12, 4, 32), 0xA021),
+            ([9 << 11], 0xA001),
+            ([9 << 11, command(9, 1, 3, 3)], 0xA002),
+            ([3 << 11], 0xA001),
+            ([3 << 11], 0xA001),
+            ([9 << 11, 0x0BEE], 0xA002),
+            ([12 << 11 | SRQ], 0xA001),
+            ([], 0xB000),
+            ([], 0xB000),
+            ([9 << 11] + model_data(9, 7, 4) + [3 << 11], 0xA006),
+            ([12 << 11 | SRQ] + model_data(12, 9, 2), 0xB003),
+            ([], 0xD000),
+            ([3 << 11], 0xA001)]
+
+    def check(r):
+        r.check_clean()
+        assert r.records == want, [(k, a, b) for k, (a, b) in enumerate(zip(r.records, want)) if a != b]
+        rx = r.rts.received
+        assert rx[3] == [(command(3, 0, 1, 2), [0x1234, 0xFFFF]), (command(3, 1, 0, 1), []),
+                         (command(3, 0, 31, 17), [0x5A5A]), (command(31, 0, 5, 3), [7, 8, 9]),
+                         (command(31, 1, 0, 1), []), (command(3, 0, 6, 4), model_data(9, 7, 4)),
+                         (command(31, 0, 8, 2), model_data(12, 9, 2))], rx[3]
+        assert rx[12][0] == (command(12, 0, 2, 0), big), rx[12][0]
+        assert len(r.rts.silences) == 1 and r.rts.silences[0] >= 14.0, r.rts.silences
+    return msgs, rts, check
+
+
+def sc_bc_timeout():
+    """The no-response timeout: RTs answering 4.0, 12.0, 13.0 and 14.0 us late are all taken; one that never
+    answers gets 0xD000, and the BC's next command comes after at least 14 us. The same for the receiving RT
+    of an RT->RT transfer. (Measured on the model: a mid-sync up to 15.4 us after the mid-parity is taken,
+    15.6 us is not; RT->RT's second status 15.2 and 15.4.)"""
+    rts = {1: dict(delay=4.0), 2: dict(delay=12.0), 4: dict(delay=13.0), 5: dict(delay=14.0), 6: dict(delay=None)}
+    msgs = [bc_msg(command(a, 1, 1, 1)) for a in (1, 2, 4, 5, 6, 1)]
+    msgs += [bc_rtrt(command(5, 0, 2, 2), command(1, 1, 2, 2)),       # the receiving RT answers at 14 us
+             bc_rtrt(command(6, 0, 2, 2), command(1, 1, 2, 2)),       # and never
+             bc_msg(command(2, 1, 1, 1))]
+    want = [([a << 11, model_data(a, 1, 1)[0]], 0xA002) for a in (1, 2, 4, 5)] + [([], 0xD000)] + \
+        [([1 << 11, model_data(1, 1, 1)[0]], 0xA002)] + \
+        [([1 << 11] + model_data(1, 2, 2) + [5 << 11], 0xA004), ([1 << 11] + model_data(1, 2, 2), 0xD003),
+         ([2 << 11, model_data(2, 1, 1)[0]], 0xA002)]
+
+    def check(r):
+        r.check_clean()
+        assert r.records == want, r.records
+        assert len(r.rts.silences) == 2 and min(r.rts.silences) >= 14.0, r.rts.silences
+    return msgs, rts, check
+
+
+def sc_bc_errors():
+    """Replies with faults, each between two good messages: status parity (0xE100), the wrong address
+    (0xE300), a bad last data word (0xE1nn), one word short (0xE2nn), one word long (0xE5nn), Busy (status
+    only: 0xE201, the status in the record shows Busy), and a short RT->RT transmission (0xE2nn)."""
+    rts = {1: dict(delay=5.0), 2: dict(delay=6.0, fault="parity"), 3: dict(delay=6.0, fault="addr"),
+           4: dict(delay=7.0, fault="dparity"), 5: dict(delay=8.0, fault="short"), 6: dict(delay=9.0, fault="long"),
+           7: dict(delay=5.0, flags=BUSY)}
+    ok = bc_msg(command(1, 1, 1, 2))
+    okw = ([1 << 11] + model_data(1, 1, 2), 0xA003)
+    msgs = [ok, bc_msg(command(2, 1, 1, 2)), ok, bc_msg(command(3, 1, 1, 2)), ok, bc_msg(command(4, 1, 1, 3)), ok,
+            bc_msg(command(5, 1, 1, 3)), ok, bc_msg(command(6, 1, 1, 3)), ok, bc_msg(command(7, 1, 1, 3)), ok,
+            bc_rtrt(command(1, 0, 2, 3), command(5, 1, 2, 3)), ok]
+    want = [okw, ([], 0xE100), okw, ([], 0xE300), okw, ([4 << 11] + model_data(4, 1, 2), 0xE103), okw,
+            ([5 << 11] + model_data(5, 1, 2), 0xE203), okw, ([6 << 11] + model_data(6, 1, 3), 0xE504), okw,
+            ([7 << 11 | BUSY], 0xE201), okw, ([5 << 11] + model_data(5, 2, 2), 0xE203), okw]
+
+    def check(r):
+        assert not r.bus.errors and not r.bus.both_high, r.bus.errors[:5]
+        assert all(g >= 4.0 for g in r.rts.gaps), min(r.rts.gaps)
+        assert r.records == want, [(k, a, b) for k, (a, b) in enumerate(zip(r.records, want)) if a != b]
+    return msgs, rts, check
+
+
+def run_bc_model(sc, **kw):
+    msgs, rts, check = sc()
+    r = bc_on_model(msgs, rts, **kw)
+    check(r)
+    return r
+
+
+async def run_bc_rtl(dut, sc, **kw):
+    await rtl_reset(dut)
+    msgs, rts, check = sc()
+    r = await bc_on_rtl(dut, msgs, rts, **kw)
+    dut._log.info(f"BC gaps {min(r.rts.gaps):.2f}-{max(r.rts.gaps):.2f} us; no-response waits {r.rts.silences}")
+    check(r)
+    return r
+
+
+@cocotb_test()
+async def test_bc_formats(dut):
+    """The chip as BC: every message format, every required mode code, broadcast, RT->RT, no response."""
+    await run_bc_rtl(dut, sc_bc_formats)
+
+
+@cocotb_test()
+async def test_bc_no_response_timeout(dut):
+    """RTs answering 4-14 us late are taken, a missing one times out (and the next command waits 14 us)."""
+    await run_bc_rtl(dut, sc_bc_timeout)
+
+
+@cocotb_test()
+async def test_bc_reply_errors(dut):
+    """Bad status parity, wrong address, bad data word, short and long replies, Busy, short RT->RT."""
+    await run_bc_rtl(dut, sc_bc_errors)
+
 MODEL_SCENARIOS = [("basic", sc_basic), ("formats", sc_formats), ("modes", sc_modes), ("flags", sc_flags),
-                   ("errors", sc_errors), ("supersede", sc_supersede)]
+                   ("errors", sc_errors), ("supersede", sc_supersede), ("jitter160", sc_jitter160),
+                   ("stress", sc_stress)]
+
+BC_SCENARIOS = [("bc_formats", sc_bc_formats), ("bc_timeout", sc_bc_timeout), ("bc_errors", sc_bc_errors)]
 
 if __name__ == "__main__":
     import traceback
     only = sys.argv[1:]
+    for name, sc in BC_SCENARIOS:
+        if only and name not in only:
+            continue
+        try:
+            r = run_bc_model(sc)
+            print(name, "ok", f"gaps {min(r.rts.gaps):.2f}-{max(r.rts.gaps):.2f}", r.rts.silences)
+        except AssertionError as err:
+            print(name, "FAIL", str(err)[:3000])
+            traceback.print_exc(limit=1)
     for name, sc in MODEL_SCENARIOS:
         if only and name not in only:
             continue
