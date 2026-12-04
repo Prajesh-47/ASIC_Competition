@@ -122,6 +122,14 @@ class AdbBus:
         return 1
 
     def step(self, t, out, oe):
+        try:
+            return self._step(t, out, oe)
+        except BaseException:
+            import traceback
+            traceback.print_exc()      # an RTL bench task's exception is otherwise only seen as a cancel
+            raise
+
+    def _step(self, t, out, oe):
         self.t = t
         chip = any((oe >> n) & 1 and not (out >> n) & 1 for n in self.lines)
         if chip != self.chip:
@@ -748,6 +756,7 @@ async def dev_basic(bench, bus, host, scale=1.0):
     assert (await t(2, 1)).reply is None
     assert (await t(3, 2)).reply is None
     await li(3, 0, 0x1234)                       # taken and dropped
+    await li(2, 1, 0x5678)
     await spi.send([key_event(0x01)])
     await t(5, 0)                                # nobody at 5; the keyboard takes its key here
     await do(bench, host, Op("x", flush(2), scale=scale))
@@ -1003,6 +1012,9 @@ async def host_basic(bench, bus, kb, mouse):
     assert len(got) == 2 and got[0] & 0xF0 == 0x60 and got[1] == 1 and st == 0xAC02, (got, hex(st))
     got, st = await h.talk(3, 3)
     assert len(got) == 2 and got[1] == 1, (got, hex(st))
+    for reg, word in ((0, 0x1234), (1, 0x5678)):
+        _, st = await h.listen(2, reg, word)
+        assert st == 0xA800 and kb.listened[-1] == (reg, [word >> 8, word & 0xFF]), (hex(st), kb.listened)
     _, st = await h.listen(2, 2, 0x0005)
     assert st == 0xA800 and kb.listened[-1] == (2, [0x00, 0x05]), (hex(st), kb.listened)
     assert (await h.talk(2, 2))[0] == [0xFF, 0xFD]
@@ -1074,8 +1086,8 @@ async def host_resolve(bench, bus, kb, m1, m2, rounds=2):
     out = []
     for k in range(rounds):
         await h.reset()
-        m1.rng.seed(100 + k)
-        m2.rng.seed(200 + 3 * k)
+        m1.rng.seed(100 + 4 * k)     # first Talk R3 fields: 4 against 1, then 0 against 12, so each mouse
+        m2.rng.seed(200 + 12 * k)    # wins the collision once
         moves, bitmap = await h.resolve()
         addrs = sorted([kb.addr, m1.addr, m2.addr])
         assert len(set(addrs)) == 3 and addrs_of(bitmap) == addrs, (moves, hex(bitmap), addrs)
@@ -1084,6 +1096,7 @@ async def host_resolve(bench, bus, kb, m1, m2, rounds=2):
             got, st = await h.talk(dev.addr, 0)
             assert word_of(got) == ev, (dev.name, got, hex(st))
         out.append((moves, addrs, m1.addr, m2.addr))
+    assert out[0][2:] != out[1][2:] if rounds == 2 else True, out
     # handler changes on the moved mouse: 2 taken, 4 not spoken, $FF and $FD ignored, $FE moves it
     m = max(m1, m2, key=lambda d: d.addr)
     hs = []
