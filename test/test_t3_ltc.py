@@ -339,15 +339,19 @@ def model_run(prog, nctx, cycles, edges=(), push=(), loop=False, watch_tx=False)
 
 
 def tape_frames(start_tc, n, rate, rng=None, user=None, **kw):
-    """n consecutive frames from start_tc, with random user bits unless given."""
+    """n consecutive frames from start_tc: (tc, user bits, colour frame, BGFs), with random user bits
+    unless given, and random colour-frame and BGF flags."""
     rng = rng or random.Random(5)
-    out, tcs, tc = [], [], start_tc
+    out, tc = [], start_tc
     for _ in range(n):
         u = rng.getrandbits(32) if user is None else user
-        out.append((tc, u))
-        tcs.append(tc)
+        out.append((tc, u, rng.getrandbits(1), tuple(rng.getrandbits(1) for _ in range(3))))
         tc = tc_next(tc, rate)
     return out
+
+
+def tape_bits(frames, rate):
+    return [frame_bits(tc, rate, user=u, cf=cf, bgf=bgf) for tc, u, cf, bgf in frames]
 
 
 def check_reader(got, frames, rate, reverse=False, min_frames=1):
@@ -361,10 +365,11 @@ def check_reader(got, frames, rate, reverse=False, min_frames=1):
         fl = fields(bits, fam)
         assert status == (2 if reverse else 0), (hex(status), fl)
         assert fl["tc"] in on_tape, fl
-        tc, u = on_tape[fl["tc"]]
+        tc, u, cf, bgf = on_tape[fl["tc"]]
         assert fl["user"] == u, (fl, hex(u))
+        assert (fl["df"], fl["cf"], fl["bgf"]) == (int(RATES[rate][1]), cf, bgf), (fl, cf, bgf)
         seen.append(fl["tc"])
-    order = [tc for tc, _ in frames]
+    order = [tc for tc, *_ in frames]
     idx = [order.index(tc) for tc in seen]
     step = -1 if reverse else 1
     assert all(b - a == step for a, b in zip(idx, idx[1:])), seen
@@ -379,7 +384,7 @@ def reader_case(rate, speed, nframes=4, reverse=False, jitter=0.0, worst=0.0, im
     start_tc = (1, 59, 58, 20) if rate != "2997df" else (0, 0, 59, 25)
     total = nframes + 2
     frames = tape_frames(start_tc, total, rate, rng)
-    tape = Tape([frame_bits(tc, rate, user=u) for tc, u in frames], jitter=jitter, rng=rng)
+    tape = Tape(tape_bits(frames, rate), jitter=jitter, rng=rng)
     if worst:
         tape.worst_jitter(worst)
     cells = nframes * 80 + 70
@@ -460,7 +465,7 @@ def rtl_tape(rate, speed, nframes, reverse=False, jitter=0.0, worst=0.0, seed=1,
     rng = random.Random(seed)
     start_tc = (1, 59, 58, 20) if rate != "2997df" else (0, 0, 59, 25)
     frames = tape_frames(start_tc, nframes + 2, rate, rng)
-    tape = Tape([frame_bits(tc, rate, user=u) for tc, u in frames], jitter=jitter, rng=rng)
+    tape = Tape(tape_bits(frames, rate), jitter=jitter, rng=rng)
     if worst:
         tape.worst_jitter(worst)
     if damage:
@@ -599,7 +604,7 @@ def damaged_case(kind, rate="25", speed=1.0, seed=3):
     """A tape with frame 3 damaged: the reader must not report it, and must report frames after it."""
     rng = random.Random(seed)
     frames = tape_frames((10, 20, 30, 5), 7, rate, rng)
-    fb = [frame_bits(tc, rate, user=u) for tc, u in frames]
+    fb = tape_bits(frames, rate)
     if kind == "flip":  # one data bit flipped after the polarity bit was set: biphase-valid, zeros odd
         fb[3][20] ^= 1
     tape = Tape(fb)
@@ -624,7 +629,7 @@ def damaged_case(kind, rate="25", speed=1.0, seed=3):
     seen = check_reader(got, frames, rate, min_frames=1) if kind != "cut" else [fields(b, family(rate))["tc"] for b, _ in reader_frames(got)]
     bad = frames[3][0]
     assert bad not in seen, (kind, seen)
-    after = [tc for tc, _ in frames[4:6]]
+    after = [tc for tc, *_ in frames[4:6]]
     assert all(tc in seen for tc in after), (kind, seen, after)
     return seen
 
@@ -634,7 +639,7 @@ def scrub_case(rate="25"):
     user bits, in the direction the tape was moving."""
     rng = random.Random(9)
     frames = tape_frames((5, 6, 7, 8), 12, rate, rng)
-    tape = Tape([frame_bits(tc, rate, user=u) for tc, u in frames])
+    tape = Tape(tape_bits(frames, rate))
     cyc = CLK / bitrate(rate)
     prog = [(4 * 80 * cyc / 2, 2.0), (2 * 80 * cyc / 2, 2.0, -3.0), (3 * 80 * cyc / 3, -3.0),
             (1 * 80 * cyc, -3.0, 0.5), (3 * 80 * cyc / 0.5, 0.5)]
@@ -656,7 +661,7 @@ def ramp_case(rate, a, b, nframes=6, reverse=False):
     """Varispeed: the speed ramps from a to b across the tape, with no rate preset."""
     rng = random.Random(11)
     frames = tape_frames((2, 3, 4, 5), nframes + 2, rate, rng)
-    tape = Tape([frame_bits(tc, rate, user=u) for tc, u in frames])
+    tape = Tape(tape_bits(frames, rate))
     cells = nframes * 80 + 70
     avg = (a + b) / 2
     cycles = cells / (bitrate(rate) * avg) * CLK
@@ -703,7 +708,7 @@ def step_case(rate, a, b):
     """A sudden speed change mid-tape, a to b."""
     rng = random.Random(13)
     frames = tape_frames((7, 8, 9, 10), 10, rate, rng)
-    tape = Tape([frame_bits(tc, rate, user=u) for tc, u in frames])
+    tape = Tape(tape_bits(frames, rate))
     cyc = CLK / bitrate(rate)
     edges, end = play(tape, 60.0, [(3 * 80 * cyc / a, a), (4 * 80 * cyc / b, b)], rate)
     p = reader_image()
