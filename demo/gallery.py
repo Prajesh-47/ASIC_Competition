@@ -6,6 +6,7 @@
     python demo/gallery.py uart_tx can  # just these
     python demo/gallery.py --list
 
+A scenario may also write a file into demo/: spi_capture writes spi_flash_read.vcd, for PulseView.
 Each scenario also checks what its decoders read back against what was sent, and the script exits 1 if
 any check fails. Output is deterministic: the same inputs give the same bytes.
 """
@@ -35,6 +36,9 @@ def main(argv):
         path = os.path.join(OUT, f"{key}.svg")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(svg)
+        for name, text in fig.files.items():  # the capture demo's VCD goes next to this script
+            with open(os.path.join(HERE, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
         bad = [c for c in fig.checks if not c[1]]
         failed += len(bad)
         status = "ok" if not bad else "FAILED " + "; ".join(f"{n}: {d}" for n, _, d in bad)

@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="198" viewBox="0 0 960 198" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="198" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">UART to I2C with no host: uart_i2c_bridge.s receives at 115200 baud in context 0, and context 1 writes each byte to the I2C target at 0x20 (100 kHz), through link 0</text>
+<line x1="118" y1="26" x2="118" y2="164" stroke="#d8dee4"/>
+<line x1="238.7" y1="26" x2="238.7" y2="164" stroke="#d8dee4"/>
+<line x1="359.4" y1="26" x2="359.4" y2="164" stroke="#d8dee4"/>
+<line x1="480" y1="26" x2="480" y2="164" stroke="#d8dee4"/>
+<line x1="600.7" y1="26" x2="600.7" y2="164" stroke="#d8dee4"/>
+<line x1="721.4" y1="26" x2="721.4" y2="164" stroke="#d8dee4"/>
+<line x1="842.1" y1="26" x2="842.1" y2="164" stroke="#d8dee4"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">UART in</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 0, ctx 0</text>
+<path d="M118 30H122.8V46H164.7V30H175.2V46H196.2V30H206.6V46H217.1V30H238.1V46H248.5V30H259V46H280V30H290.4V46H300.9V30H321.9V46H332.3V30H353.3V46H363.8V30H374.2V46H416.1V30H426.6V46H447.6V30H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600"></text>
+<rect x="122.8" y="62" width="104.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="175.2" y="74" text-anchor="middle" font-size="11">0x48 'H'</text>
+<rect x="238.1" y="62" width="104.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="290.4" y="74" text-anchor="middle" font-size="11">0x69 'i'</text>
+<rect x="353.3" y="62" width="104.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="405.7" y="74" text-anchor="middle" font-size="11">0x21 '!'</text>
+<text x="110" y="95" text-anchor="end" font-size="12" font-weight="600">SCL</text>
+<text x="110" y="107" text-anchor="end" font-size="10" fill="#59636e">line 4, ctx 1</text>
+<path d="M118 82H214.9V98H220.9V82H226.9V98H233V82H239V98H245V82H251.1V98H257.1V82H263.1V98H269.2V82H275.2V98H281.2V82H287.3V98H293.3V82H299.3V98H305.4V82H311.4V98H317.4V82H323.5V98H329.5V82H335.5V98H341.6V82H347.6V98H353.6V82H359.7V98H365.7V82H371.7V98H377.8V82H383.8V98H389.9V82H395.9V98H401.9V82H408V98H414V82H420V98H426.1V82H432.1V98H438.1V82H447.2V98H453.2V82H459.3V98H465.3V82H471.3V98H477.4V82H483.4V98H489.4V82H495.5V98H501.5V82H507.5V98H513.6V82H519.6V98H525.6V82H531.7V98H537.7V82H543.7V98H549.8V82H555.8V98H561.8V82H567.9V98H573.9V82H580V98H586V82H592V98H598.1V82H604.1V98H610.1V82H616.2V98H622.2V82H628.2V98H634.3V82H640.3V98H646.3V82H652.4V98H658.4V82H664.4V98H670.5V82H679.5V98H685.5V82H691.6V98H697.6V82H703.6V98H709.7V82H715.7V98H721.7V82H727.8V98H733.8V82H739.8V98H745.9V82H751.9V98H757.9V82H764V98H770V82H776V98H782.1V82H788.1V98H794.1V82H800.2V98H806.2V82H812.2V98H818.3V82H824.3V98H830.3V82H836.4V98H842.4V82H848.4V98H854.5V82H860.5V98H866.5V82H872.6V98H878.6V82H884.7V98H890.7V82H896.7V98H902.8V82H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="125" text-anchor="end" font-size="12" font-weight="600">SDA</text>
+<text x="110" y="137" text-anchor="end" font-size="10" fill="#59636e">line 5, ctx 1</text>
+<path d="M118 112H212.2V128H230V112H242V128H323.5V112H326.5V128H338.6V112H350.7V128H374.8V112H386.9V128H432.1V112H435.1V128H441.2V112H444.2V128H462.3V112H474.3V128H555.8V112H558.8V128H570.9V112H595V128H607.1V112H619.1V128H643.3V112H652.4V128H664.5V112H667.4V128H673.5V112H676.5V128H694.6V112H706.7V128H788.1V112H791.1V128H815.3V112H827.4V128H875.6V112H884.7V128H896.7V112H899.8V128H905.8V112H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="155" text-anchor="end" font-size="12" font-weight="600">I2C</text>
+<rect x="212.2" y="144" width="2.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="214.9" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="263.1" y="156" text-anchor="middle" font-size="11">0x40</text>
+<rect x="311.4" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="317.4" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="323.5" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="371.7" y="156" text-anchor="middle" font-size="11">0x48</text>
+<rect x="420" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="426.1" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="438.1" y="144" width="3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="444.2" y="144" width="3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="447.2" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="495.5" y="156" text-anchor="middle" font-size="11">0x40</text>
+<rect x="543.7" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="549.8" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="555.8" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="604.1" y="156" text-anchor="middle" font-size="11">0x69</text>
+<rect x="652.4" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="658.4" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="670.5" y="144" width="3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="676.5" y="144" width="3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="679.5" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="727.8" y="156" text-anchor="middle" font-size="11">0x40</text>
+<rect x="776" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="782.1" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="788.1" y="144" width="96.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="836.4" y="156" text-anchor="middle" font-size="11">0x21</text>
+<rect x="884.7" y="144" width="12.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="890.7" y="156" text-anchor="middle" font-size="11">A</text>
+<rect x="902.8" y="144" width="3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<line x1="118" y1="168" x2="942" y2="168" stroke="#8c959f"/>
+<line x1="118" y1="168" x2="118" y2="172" stroke="#8c959f"/>
+<text x="118" y="183" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="238.7" y1="168" x2="238.7" y2="172" stroke="#8c959f"/>
+<text x="238.7" y="183" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<line x1="359.4" y1="168" x2="359.4" y2="172" stroke="#8c959f"/>
+<text x="359.4" y="183" text-anchor="middle" font-size="10" fill="#59636e">200</text>
+<line x1="480" y1="168" x2="480" y2="172" stroke="#8c959f"/>
+<text x="480" y="183" text-anchor="middle" font-size="10" fill="#59636e">300</text>
+<line x1="600.7" y1="168" x2="600.7" y2="172" stroke="#8c959f"/>
+<text x="600.7" y="183" text-anchor="middle" font-size="10" fill="#59636e">400</text>
+<line x1="721.4" y1="168" x2="721.4" y2="172" stroke="#8c959f"/>
+<text x="721.4" y="183" text-anchor="middle" font-size="10" fill="#59636e">500</text>
+<line x1="842.1" y1="168" x2="842.1" y2="172" stroke="#8c959f"/>
+<text x="842.1" y="183" text-anchor="middle" font-size="10" fill="#59636e">600</text>
+<text x="110" y="183" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

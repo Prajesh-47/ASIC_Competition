@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="440" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">SPI flash read captured on chip: spi_flash_capture.s reads 6 bytes at 0x000100 with CAPON around it; capture.py turns capture memory into a VCD that PulseView's SPI decoder reads</text>
+<text x="118" y="42" font-size="12" fill="#59636e">the pins, as the bus saw them</text>
+<line x1="118" y1="44" x2="118" y2="212" stroke="#d8dee4"/>
+<line x1="312.5" y1="44" x2="312.5" y2="212" stroke="#d8dee4"/>
+<line x1="507" y1="44" x2="507" y2="212" stroke="#d8dee4"/>
+<line x1="701.6" y1="44" x2="701.6" y2="212" stroke="#d8dee4"/>
+<line x1="896.1" y1="44" x2="896.1" y2="212" stroke="#d8dee4"/>
+<text x="110" y="61" text-anchor="end" font-size="12" font-weight="600">CS</text>
+<text x="110" y="73" text-anchor="end" font-size="10" fill="#59636e">line 6</text>
+<path d="M118 48H134.5V64H922.4V48H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="91" text-anchor="end" font-size="12" font-weight="600">SCK</text>
+<text x="110" y="103" text-anchor="end" font-size="10" fill="#59636e">line 4</text>
+<path d="M118 78H118.6V94H144.3V78H149.1V94H154V78H158.8V94H163.7V78H168.6V94H173.4V78H178.3V94H183.2V78H188V94H192.9V78H197.8V94H202.6V78H207.5V94H212.3V78H217.2V94H222.1V78H226.9V94H231.8V78H236.7V94H241.5V78H246.4V94H251.2V78H256.1V94H261V78H265.8V94H270.7V78H275.6V94H280.4V78H285.3V94H290.2V78H295V94H299.9V78H304.7V94H309.6V78H314.5V94H319.3V78H324.2V94H329.1V78H333.9V94H338.8V78H343.6V94H348.5V78H353.4V94H358.2V78H363.1V94H368V78H372.8V94H377.7V78H382.6V94H387.4V78H392.3V94H397.1V78H402V94H406.9V78H411.7V94H416.6V78H421.5V94H426.3V78H431.2V94H436V78H440.9V94H445.8V78H450.6V94H455.5V78H460.4V94H465.2V78H470.1V94H474.9V78H479.8V94H484.7V78H489.5V94H494.4V78H499.3V94H504.1V78H509V94H513.9V78H518.7V94H523.6V78H528.4V94H533.3V78H538.2V94H543V78H547.9V94H552.8V78H557.6V94H562.5V78H567.3V94H572.2V78H577.1V94H581.9V78H586.8V94H591.7V78H596.5V94H601.4V78H606.3V94H611.1V78H616V94H620.8V78H625.7V94H630.6V78H635.4V94H640.3V78H645.2V94H650V78H654.9V94H659.7V78H664.6V94H669.5V78H674.3V94H679.2V78H684.1V94H688.9V78H693.8V94H698.7V78H703.5V94H708.4V78H713.2V94H718.1V78H723V94H727.8V78H732.7V94H737.6V78H742.4V94H747.3V78H752.1V94H757V78H761.9V94H766.7V78H771.6V94H776.5V78H781.3V94H786.2V78H791.1V94H795.9V78H800.8V94H805.6V78H810.5V94H815.4V78H820.2V94H825.1V78H830V94H834.8V78H839.7V94H844.5V78H849.4V94H854.3V78H859.1V94H864V78H868.9V94H873.7V78H878.6V94H883.4V78H888.3V94H893.2V78H898V94H902.9V78H907.8V94H912.6V78H917.5V94H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="121" text-anchor="end" font-size="12" font-weight="600">MOSI</text>
+<text x="110" y="133" text-anchor="end" font-size="10" fill="#59636e">line 5</text>
+<path d="M118 108H119V124H197.8V108H217.2V124H363.1V108H372.8V124H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="151" text-anchor="end" font-size="12" font-weight="600">MOSI</text>
+<rect x="144.3" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="180.7" y="152" text-anchor="middle" font-size="11">0x03</text>
+<rect x="222.1" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="258.5" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="299.9" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="336.4" y="152" text-anchor="middle" font-size="11">0x01</text>
+<rect x="377.7" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="414.2" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="455.5" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="492" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="533.3" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="569.8" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="611.1" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="647.6" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="688.9" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="725.4" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="766.7" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="803.2" y="152" text-anchor="middle" font-size="11">0x00</text>
+<rect x="844.5" y="140" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="881" y="152" text-anchor="middle" font-size="11">0x00</text>
+<text x="110" y="173" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<text x="110" y="185" text-anchor="end" font-size="10" fill="#59636e">line 7, flash</text>
+<path d="M118 160H450.8V176H460.6V160H470.3V176H480V160H489.7V176H509.2V160H528.6V176H538.4V160H548.1V176H557.8V160H567.5V176H616.2V160H625.9V176H645.4V160H664.8V176H694V160H703.7V176H723.2V160H732.9V176H752.3V160H762.1V176H771.8V160H781.5V176H820.4V160H839.9V176H849.6V160H859.3V176H888.5V160H898.2V176H908V160H917.7V176H922.5V160H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="203" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<rect x="144.3" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="180.7" y="204" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="222.1" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="258.5" y="204" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="299.9" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="336.4" y="204" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="377.7" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="414.2" y="204" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="455.5" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="492" y="204" text-anchor="middle" font-size="11">0x53 'S'</text>
+<rect x="533.3" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="569.8" y="204" text-anchor="middle" font-size="11">0x50 'P'</text>
+<rect x="611.1" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="647.6" y="204" text-anchor="middle" font-size="11">0x4C 'L'</text>
+<rect x="688.9" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="725.4" y="204" text-anchor="middle" font-size="11">0x49 'I'</text>
+<rect x="766.7" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="803.2" y="204" text-anchor="middle" font-size="11">0x43 'C'</text>
+<rect x="844.5" y="192" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="881" y="204" text-anchor="middle" font-size="11">0x45 'E'</text>
+<line x1="118" y1="216" x2="942" y2="216" stroke="#8c959f"/>
+<line x1="118" y1="216" x2="118" y2="220" stroke="#8c959f"/>
+<text x="118" y="231" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="312.5" y1="216" x2="312.5" y2="220" stroke="#8c959f"/>
+<text x="312.5" y="231" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="507" y1="216" x2="507" y2="220" stroke="#8c959f"/>
+<text x="507" y="231" text-anchor="middle" font-size="10" fill="#59636e">40</text>
+<line x1="701.6" y1="216" x2="701.6" y2="220" stroke="#8c959f"/>
+<text x="701.6" y="231" text-anchor="middle" font-size="10" fill="#59636e">60</text>
+<line x1="896.1" y1="216" x2="896.1" y2="220" stroke="#8c959f"/>
+<text x="896.1" y="231" text-anchor="middle" font-size="10" fill="#59636e">80</text>
+<text x="110" y="231" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+<text x="118" y="258" font-size="12" fill="#59636e">rebuilt from capture memory: 195 words, written as spi_flash_read.vcd</text>
+<line x1="118" y1="260" x2="118" y2="406" stroke="#d8dee4"/>
+<line x1="312.5" y1="260" x2="312.5" y2="406" stroke="#d8dee4"/>
+<line x1="507" y1="260" x2="507" y2="406" stroke="#d8dee4"/>
+<line x1="701.6" y1="260" x2="701.6" y2="406" stroke="#d8dee4"/>
+<line x1="896.1" y1="260" x2="896.1" y2="406" stroke="#d8dee4"/>
+<text x="110" y="277" text-anchor="end" font-size="12" font-weight="600">CS</text>
+<text x="110" y="289" text-anchor="end" font-size="10" fill="#59636e">capture channel 2</text>
+<path d="M118 264H119.9V264H134.5V280H922.4V264H942" fill="none" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="110" y="307" text-anchor="end" font-size="12" font-weight="600">SCK</text>
+<text x="110" y="319" text-anchor="end" font-size="10" fill="#59636e">capture channel 0</text>
+<path d="M118 310H119.9V310H144.3V294H149.1V310H154V294H158.8V310H163.7V294H168.6V310H173.4V294H178.3V310H183.2V294H188V310H192.9V294H197.8V310H202.6V294H207.5V310H212.3V294H217.2V310H222.1V294H226.9V310H231.8V294H236.7V310H241.5V294H246.4V310H251.2V294H256.1V310H261V294H265.8V310H270.7V294H275.6V310H280.4V294H285.3V310H290.2V294H295V310H299.9V294H304.7V310H309.6V294H314.5V310H319.3V294H324.2V310H329.1V294H333.9V310H338.8V294H343.6V310H348.5V294H353.4V310H358.2V294H363.1V310H368V294H372.8V310H377.7V294H382.6V310H387.4V294H392.3V310H397.1V294H402V310H406.9V294H411.7V310H416.6V294H421.5V310H426.3V294H431.2V310H436V294H440.9V310H445.8V294H450.6V310H455.5V294H460.4V310H465.2V294H470.1V310H474.9V294H479.8V310H484.7V294H489.5V310H494.4V294H499.3V310H504.1V294H509V310H513.9V294H518.7V310H523.6V294H528.4V310H533.3V294H538.2V310H543V294H547.9V310H552.8V294H557.6V310H562.5V294H567.3V310H572.2V294H577.1V310H581.9V294H586.8V310H591.7V294H596.5V310H601.4V294H606.3V310H611.1V294H616V310H620.8V294H625.7V310H630.6V294H635.4V310H640.3V294H645.2V310H650V294H654.9V310H659.7V294H664.6V310H669.5V294H674.3V310H679.2V294H684.1V310H688.9V294H693.8V310H698.7V294H703.5V310H708.4V294H713.2V310H718.1V294H723V310H727.8V294H732.7V310H737.6V294H742.4V310H747.3V294H752.1V310H757V294H761.9V310H766.7V294H771.6V310H776.5V294H781.3V310H786.2V294H791.1V310H795.9V294H800.8V310H805.6V294H810.5V310H815.4V294H820.2V310H825.1V294H830V310H834.8V294H839.7V310H844.5V294H849.4V310H854.3V294H859.1V310H864V294H868.9V310H873.7V294H878.6V310H883.4V294H888.3V310H893.2V294H898V310H902.9V294H907.8V310H912.6V294H917.5V310H942" fill="none" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="110" y="337" text-anchor="end" font-size="12" font-weight="600">MOSI</text>
+<text x="110" y="349" text-anchor="end" font-size="10" fill="#59636e">capture channel 1</text>
+<path d="M118 340H119.9V340H197.8V324H217.2V340H363.1V324H372.8V340H942" fill="none" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="110" y="367" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<text x="110" y="379" text-anchor="end" font-size="10" fill="#59636e">capture channel 3</text>
+<path d="M118 354H119.9V354H450.8V370H460.6V354H470.3V370H480V354H489.7V370H509.2V354H528.6V370H538.4V354H548.1V370H557.8V354H567.5V370H616.2V354H625.9V370H645.4V354H664.8V370H694V354H703.7V370H723.2V354H732.9V370H752.3V354H762.1V370H771.8V354H781.5V370H820.4V354H839.9V370H849.6V354H859.3V370H888.5V354H898.2V370H908V354H917.7V370H922.5V354H942" fill="none" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="110" y="397" text-anchor="end" font-size="12" font-weight="600">MISO</text>
+<rect x="144.3" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="180.7" y="398" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="222.1" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="258.5" y="398" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="299.9" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="336.4" y="398" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="377.7" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="414.2" y="398" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="455.5" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="492" y="398" text-anchor="middle" font-size="11">0x53 'S'</text>
+<rect x="533.3" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="569.8" y="398" text-anchor="middle" font-size="11">0x50 'P'</text>
+<rect x="611.1" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="647.6" y="398" text-anchor="middle" font-size="11">0x4C 'L'</text>
+<rect x="688.9" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="725.4" y="398" text-anchor="middle" font-size="11">0x49 'I'</text>
+<rect x="766.7" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="803.2" y="398" text-anchor="middle" font-size="11">0x43 'C'</text>
+<rect x="844.5" y="386" width="72.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="881" y="398" text-anchor="middle" font-size="11">0x45 'E'</text>
+<line x1="118" y1="410" x2="942" y2="410" stroke="#8c959f"/>
+<line x1="118" y1="410" x2="118" y2="414" stroke="#8c959f"/>
+<text x="118" y="425" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="312.5" y1="410" x2="312.5" y2="414" stroke="#8c959f"/>
+<text x="312.5" y="425" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="507" y1="410" x2="507" y2="414" stroke="#8c959f"/>
+<text x="507" y="425" text-anchor="middle" font-size="10" fill="#59636e">40</text>
+<line x1="701.6" y1="410" x2="701.6" y2="414" stroke="#8c959f"/>
+<text x="701.6" y="425" text-anchor="middle" font-size="10" fill="#59636e">60</text>
+<line x1="896.1" y1="410" x2="896.1" y2="414" stroke="#8c959f"/>
+<text x="896.1" y="425" text-anchor="middle" font-size="10" fill="#59636e">80</text>
+<text x="110" y="425" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>
