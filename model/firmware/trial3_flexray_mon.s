@@ -65,12 +65,10 @@ c_pl:                          ; payload and CRC bytes
     call  getb
     call  fcrc8
     djnz  r2, c_pl
-c_more:                        ; now the frame should end
-    pullw 0
-    cmpk  sr, 0x0200
-    jmp   f, c_end
-    push                       ; a byte more than the length says
+c_more:                        ; now the frame should end; any byte more is a length mismatch, still CRCed
+    call  getb
     ldi   r2, 1
+    call  fcrc8
     jmp   c_more
 getb:                          ; next byte into SR, at the top, and XORed into the frame CRC; or the end
     pullw 0

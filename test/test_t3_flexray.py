@@ -91,7 +91,7 @@ class Wave:
     HIGH when the bus is idle, TJA1080A data sheet)."""
 
     def __init__(self):
-        self.edges = []
+        self.edges, self.glitches = [], []
 
     def add_bits(self, t0, bits, bit_ns=BIT_NS, rise=0.0, fall=0.0):
         """Bits from t0 (ns), each bit_ns long. rise/fall delay rising/falling edges (asymmetric delay, 3.2.7)."""
@@ -107,13 +107,33 @@ class Wave:
         return self.edges[-1][1] if self.edges else 1
 
     def glitch(self, t, width):
-        """Invert the line from t for width ns."""
-        lv = self.at(t)
-        self.edges = sorted(self.edges + [(t, 1 - lv), (t + width, lv)])
+        """Invert the line from t for width ns, whatever the edges underneath do (an XOR overlay)."""
+        self.glitches.append((t, t + width))
+
+    def resolved(self):
+        """Edges with the glitches applied."""
+        base = sorted(self.edges)
+        times = sorted(set([te for te, _ in base] + [x for g in self.glitches for x in g]))
+        out, last = [], 1
+        for te in times:
+            lv = self.base_at(base, te) ^ any(a <= te < b for a, b in self.glitches)
+            if lv != last:
+                out.append((te, lv))
+                last = lv
+        return out
+
+    @staticmethod
+    def base_at(base, t):
+        level = 1
+        for te, lv in base:
+            if te > t:
+                break
+            level = lv
+        return level
 
     def at(self, t):
         level = 1
-        for te, lv in self.edges:
+        for te, lv in self.resolved():
             if te > t:
                 break
             level = lv
@@ -121,9 +141,8 @@ class Wave:
 
     def compile(self):
         """Edge times in cycles (a cycle sees the level at its start) for the device model."""
-        self.edges.sort()
         out, level = [], 1
-        for te, lv in self.edges:
+        for te, lv in self.resolved():
             c = int(-(-te // CYCLE_NS))  # first cycle starting at or after the edge
             if out and out[-1][0] == c:
                 out[-1] = (c, lv)
@@ -153,7 +172,7 @@ class SpecDecoder:
         window = [1] * VOTING_SAMPLES
         counter, voted, prev = 1, 1, 1
         self.enable = True
-        edges = [(te, lv) for te, lv in sorted(wave.edges)]
+        edges = wave.resolved()
         k, level, t = 0, 1, phase
         while t < t_end:
             while k < len(edges) and edges[k][0] <= t:
@@ -407,6 +426,138 @@ def check_basic(words):
     assert (d["fid"], d["cycle"], d["sync"], d["startup"], d["payload"]) == (1, 0, 1, 1, [0x11, 0x22, 0x33, 0x44])
 
 
+def payload_for(n, seed=0):
+    rnd = random.Random(seed * 1000 + n)
+    return [rnd.randrange(256) for _ in range(n)]
+
+
+def lengths_frames(lengths):
+    return [frame_bytes(1 + n // 2, n // 2 % 64, payload_for(n), sync=int(n % 3 == 0), startup=int(n % 6 == 0),
+                        null=int(n % 5 != 0), ppi=int(n % 7 == 0), reserved=int(n % 11 == 0)) for n in lengths]
+
+
+def check_lengths(words, lengths):
+    got = parse_monitor(words)
+    want = lengths_frames(lengths)
+    assert len(got) == len(want), (len(got), len(want))
+    for (data, st), w, n in zip(got, want, lengths):
+        assert st == 0 and data == w, (n, hex(st), len(data))
+        d = describe(data)
+        assert d["payload"] == w[5:-3] and d["length"] == n // 2 and d["cycle"] == n // 2 % 64
+
+
+def mutate(data, tss=5, flips=()):
+    """The bitstream with chosen bits inverted. Positions: ("bss1"|"bss2", byte k) or ("fes1"|"fes2",)."""
+    bits = frame_bitstream(data, tss=tss)
+    for f in flips:
+        if f[0] in ("bss1", "bss2"):
+            i = tss + 1 + 10 * f[1] + (0 if f[0] == "bss1" else 1)
+        else:
+            i = len(bits) - (2 if f[0] == "fes1" else 1)
+        bits[i] ^= 1
+    return bits
+
+
+PAY = [0xA5, 0x5A, 0x00, 0xFF, 0x0F, 0xF0]
+
+
+def error_cases():
+    """(name, bitstream, check(frames)), every kind the examiner injects, one at a time."""
+    ok = frame_bytes(5, 2, PAY)
+    hc = frame_bytes(5, 2, PAY, hcrc_xor=0x400)
+    fc = frame_bytes(5, 2, PAY, fcrc_xor=0x000100)
+    ln = frame_bytes(5, 2, PAY, length=2)            # 6 bytes of payload, length says 4
+    ln2 = frame_bytes(5, 2, PAY, length=4)           # says 8
+    return [
+        ("clean", frame_bitstream(ok), [(ok, 0x00)]),
+        ("header CRC", frame_bitstream(hc), [(hc, 0x10)]),
+        ("frame CRC", frame_bitstream(fc), [(fc, 0x20)]),
+        ("length long", frame_bitstream(ln), [(ln, 0x04)]),
+        ("length short", frame_bitstream(ln2), [(ln2, 0x04)]),
+        ("BSS 2nd bit HIGH", mutate(ok, flips=[("bss2", 7)]), [(ok[:7], 0x40 | 0x20 | 0x04)]),
+        ("BSS 1st bit LOW", mutate(ok, flips=[("bss1", 7)]), [(ok[:7], 0x80 | 0x20 | 0x04)]),
+        ("FES 1st bit HIGH", mutate(ok, flips=[("fes1",)]), [(ok, 0x40)]),
+        ("FES 2nd bit LOW", mutate(ok, flips=[("fes2",)]), [(ok, 0x80)]),
+        ("TSS 3 bits", frame_bitstream(ok, tss=3), [(ok, 0x00)]),
+        ("TSS 15 bits", frame_bitstream(ok, tss=15), [(ok, 0x00)]),
+        ("TSS 16 bits (gdTSSTransmitter + 1)", frame_bitstream(ok, tss=16), [(ok, 0x00)]),
+        ("TSS 17 bits, too long", frame_bitstream(ok, tss=17), [([], 0xC0)]),
+        ("BSS 2nd bit HIGH in the header", mutate(ok, flips=[("bss2", 1)]), [(ok[:1], 0x40 | 0x20 | 0x10 | 0x0C)]),
+    ]
+
+
+def errors_wave():
+    wave, t, want = Wave(), 8000, []
+    for name, bits, exp in error_cases():
+        t = wave.add_bits(t, bits) + 16 * BIT_NS
+        want += [(name,) + e for e in exp]
+    return wave, t, want
+
+
+def check_errors(words, want):
+    got = parse_monitor(words)
+    assert len(got) == len(want), (got, want)
+    for (data, st), (name, wdata, wst) in zip(got, want):
+        assert (data, st) == (wdata, wst), (name, data, hex(st), wdata, hex(wst))
+
+
+PHASES = (0, 7, 14, 21, 29, 36, 43)   # sample-clock phases (ns) the spec decoder is run at
+
+
+def spec_results(wave, t_end):
+    """For each frame start, the spec decoder's (bytes, status) at every phase."""
+    runs = [SpecDecoder().decode(wave, t_end, ph) for ph in PHASES]
+    return runs
+
+
+def glitch_wave(seed, n_frames=12, width=(10, 50), per_bit=0.25):
+    """Frames with glitches: at most one per bit cell, `width` ns, anywhere in the cell (3.2.7's tolerance is
+    one glitch of up to one sample period, 50 ns, per bit cell)."""
+    rnd = random.Random(seed)
+    wave, t, frames = Wave(), 8000, []
+    for k in range(n_frames):
+        data = frame_bytes(rnd.randrange(1, 2048), rnd.randrange(64), [rnd.randrange(256) for _ in range(2 * rnd.randrange(1, 9))])
+        bits = frame_bitstream(data)
+        t1 = wave.add_bits(t, bits)
+        for b in range(len(bits) + 1):
+            if rnd.random() < per_bit:
+                w = rnd.uniform(*width)
+                wave.glitch(t + b * BIT_NS + rnd.uniform(0, BIT_NS - w), w)
+        frames.append(data)
+        t = t1 + 16 * BIT_NS
+    return wave, t, frames
+
+
+def asym_wave(delays):
+    """One frame per (rise, fall) delay pair: rising edges late by `rise` ns, falling by `fall` (negative: early).
+    3.2.7: asymmetric delays move edges; the spec copes while they don't change the majority at the strobe."""
+    wave, t, frames = Wave(), 8000, []
+    for k, (r, f) in enumerate(delays):
+        data = frame_bytes(1 + k, k % 64, [0x55, 0xAA, 0x0F, 0xF0, 0x00, 0xFF, 0x81, 0x7E])
+        t = wave.add_bits(t, frame_bitstream(data), rise=r, fall=f) + 16 * BIT_NS
+        frames.append(data)
+    return wave, t, frames
+
+
+def compare_with_spec(words, wave, t_end, frames):
+    """Per frame: did the spec decoder (every phase) and the firmware decode it, with the right bytes?
+    Returns rows (spec_ok_all, spec_ok_any, fw_ok). The firmware's frames are matched to the sent ones in order;
+    a frame the firmware lost entirely counts as not decoded."""
+    fw = parse_monitor(words)
+    fw_ok = {}
+    for data, st in fw:
+        for k, f in enumerate(frames):
+            if data == f and st == 0 and k not in fw_ok:
+                fw_ok[k] = True
+                break
+    runs = spec_results(wave, t_end)
+    rows = []
+    for k, f in enumerate(frames):
+        per = [any(d == f and s == "ok" for _, d, s in run) for run in runs]
+        rows.append((all(per), any(per), fw_ok.get(k, False)))
+    return rows
+
+
 @cocotb_test()
 async def test_monitor_first_frames(dut):
     """Three frames (a startup/sync frame, an empty one with the top cycle count, one with every header flag and
@@ -424,8 +575,128 @@ async def run_monitor_async(frames, on, n=None, **kw):
     return await on(monitor_program(), RxLine(edges), lambda b: monitor_session(b, n, budget), **MON_SETUP)
 
 
+def model_errors():
+    wave, t_end, want = errors_wave()
+    check_errors(run_wave(wave, t_end, model_on, len(want)), want)
+
+
+def model_lengths(lengths, **kw):
+    check_lengths(run_monitor([(f, {}, kw) for f in lengths_frames(lengths)], model_on), lengths)
+
+
+CLOCK_DEV = 0.0015   # cClockDeviationMax (A.1, v2.1 Rev A: 0.0015), the most a node's clock may be off
+
+
+def deviation_frames():
+    big = frame_bytes(0x155, 33, payload_for(254, 3))
+    return [(big, {}, dict(bit_ns=BIT_NS * (1 + CLOCK_DEV))), (big, {}, dict(bit_ns=BIT_NS * (1 - CLOCK_DEV))),
+            (big, {}, dict(bit_ns=BIT_NS * (1 + 2 * CLOCK_DEV))), (big, {}, dict(bit_ns=BIT_NS * (1 - 2 * CLOCK_DEV)))]
+
+
+def check_deviation(words):
+    got = parse_monitor(words)
+    big = deviation_frames()[0][0]
+    assert got == [(big, 0)] * 4, [(len(d), hex(st)) for d, st in got]
+
+
+def check_spec_superset(rows, what):
+    """Every frame the spec's decoder decodes at every sample phase, the firmware decodes."""
+    bad = [k for k, r in enumerate(rows) if r[0] and not r[2]]
+    assert not bad, (what, bad, rows)
+
+
+SWEEP = list(range(-200, 201, 20))
+
+
+def asym_delays():
+    return [(d, 0) for d in SWEEP] + [(0, d) for d in SWEEP]
+
+
+RTL_LENGTHS = [0, 2, 4, 6, 8, 16, 32, 62, 64, 126, 128, 200, 250, 252, 254]
+
+
+async def rtl_monitor(dut, wave, t_end, n):
+    async def on(prog, device, scenario, **setup):
+        return await rtl_on(dut, prog, device, scenario, **setup)
+    budget = t_end // CYCLE_NS + 4000
+    return await on(monitor_program(), RxLine(wave.compile()), lambda b: monitor_session(b, n, budget), **MON_SETUP)
+
+
+@cocotb_test()
+async def test_monitor_error_injection(dut):
+    """Each injected error flagged on its own: header CRC, frame CRC, length long and short, BSS and FES coding
+    errors in either bit, a coding error inside the header, TSS of 3, 15 and 16 bits accepted and 17 rejected."""
+    wave, t_end, want = errors_wave()
+    check_errors(await rtl_monitor(dut, wave, t_end, len(want)), want)
+
+
+@cocotb_test()
+async def test_monitor_payload_lengths(dut):
+    """Payload lengths from 0 to 254 bytes, with every header flag varied: 15 lengths here, or all 128 with
+    FLEXRAY_ALL_LENGTHS=1 (about 25 minutes; the golden model runs all 128 in `python test_t3_flexray.py`)."""
+    lengths = range(0, 255, 2) if os.environ.get("FLEXRAY_ALL_LENGTHS") else RTL_LENGTHS
+    wave, t_end = schedule([(f, {}, {}) for f in lengths_frames(lengths)])
+    check_lengths(await rtl_monitor(dut, wave, t_end, len(lengths)), lengths)
+
+
+@cocotb_test()
+async def test_monitor_clock_deviation(dut):
+    """254-byte frames from a sender whose clock is off by cClockDeviationMax (0.15%) either way, and by twice that."""
+    wave, t_end = schedule(deviation_frames())
+    check_deviation(await rtl_monitor(dut, wave, t_end, 4))
+
+
+@cocotb_test()
+async def test_monitor_glitches_like_the_spec_decoder(dut):
+    """Random frames with glitches of 10-50 ns (at most one per bit cell, 3.2.7's tolerance) at a quarter of the
+    bit cells: every frame the spec's decoder (8 samples a bit, 5-sample vote, strobe at 5) decodes at all 7
+    sample phases, the firmware decodes too, with the same bytes."""
+    wave, t_end, frames = glitch_wave(0)
+    rows = compare_with_spec(await rtl_monitor(dut, wave, t_end, len(frames)), wave, t_end, frames)
+    check_spec_superset(rows, "glitch")
+    assert sum(r[0] for r in rows) == len(frames)
+
+
+@cocotb_test()
+async def test_monitor_asymmetric_delay_like_the_spec_decoder(dut):
+    """Rising or falling edges moved -200 to +200 ns in 20 ns steps (3.2.7 asymmetric delay): the firmware decodes
+    every frame the spec's decoder decodes at all phases. Margins are printed for the report."""
+    delays = asym_delays()
+    wave, t_end, frames = asym_wave(delays)
+    rows = compare_with_spec(await rtl_monitor(dut, wave, t_end, len(frames)), wave, t_end, frames)
+    for (r, f), row in zip(delays, rows):
+        dut._log.info(f"asym rise {r:+4d} fall {f:+4d}: spec all phases {row[0]}, some phase {row[1]}, fw {row[2]}")
+    check_spec_superset(rows, "asym")
+
+
 if __name__ == "__main__":
-    words = run_monitor([(f, {}, {}) for f in frame_set_basic()], model_on)
-    print([hex(w) for w in words])
-    check_basic(words)
-    print("basic ok")
+    which = sys.argv[1:] or ["basic", "errors", "deviation", "glitch", "asym", "lengths"]
+    if "basic" in which:
+        check_basic(run_monitor([(f, {}, {}) for f in frame_set_basic()], model_on))
+        print("basic ok")
+    if "errors" in which:
+        model_errors()
+        print("errors ok:", len(error_cases()), "cases")
+    if "deviation" in which:
+        check_deviation(run_monitor(deviation_frames(), model_on))
+        print("clock deviation ok")
+    if "glitch" in which:
+        bad = 0
+        for seed in range(4):
+            wave, t_end, frames = glitch_wave(seed)
+            rows = compare_with_spec(run_wave(wave, t_end, model_on, len(frames)), wave, t_end, frames)
+            print("seed", seed, "spec all-phase ok", sum(r[0] for r in rows), "fw ok", sum(r[2] for r in rows),
+                  "spec-ok but fw not", sum(1 for r in rows if r[0] and not r[2]))
+            check_spec_superset(rows, "glitch")
+    if "asym" in which:
+        for kind in ("rise", "fall"):
+            ds = list(range(-200, 201, 20))
+            delays = [(d, 0) if kind == "rise" else (0, d) for d in ds]
+            wave, t_end, frames = asym_wave(delays)
+            rows = compare_with_spec(run_wave(wave, t_end, model_on, len(frames)), wave, t_end, frames)
+            for d, r in zip(ds, rows):
+                print(kind, d, "spec all/any", r[0], r[1], "fw", r[2])
+            check_spec_superset(rows, "asym")
+    if "lengths" in which:
+        model_lengths(range(0, 255, 2))
+        print("all 128 payload lengths ok")

@@ -48,11 +48,9 @@ rx_tss:
     wait  RXD, lo
     tphase r1                  ; this bit's first sample 6 cycles in, then one every 20
     probe RXD
-    jmp   hi, rx_tss           ; shorter than ~4 cycles: a glitch
-    probe RXD
     jmp   lo, rx_tss_ok
     probe RXD
-    jmp   hi, rx_tss
+    jmp   hi, rx_tss           ; HIGH 4 and 8 cycles after: a glitch, not a TSS
 rx_tss_ok:
     ldi   r0, 1                ; LOW bits of TSS so far
 rx_tsl:                        ; majority of 3 at 6, 10, 14 cycles into the bit
@@ -77,23 +75,31 @@ rx_fss:                        ; the FSS strobed HIGH: the next falling edge is 
     ldi   r2, TO_FSS
     mov   to, r2
     sri   3, 8                 ; frame start word, pushed at the edge
+    cmpu  r0, r0               ; F is set from the TSS count; inside a frame nothing sets it
+    jmp   rx_wait
 rx_edge:                       ; a BSS falling edge: re-align, push the last byte (or the start word)
-    cmpu  r0, r0
+    mov   to, r3
+rx_wait:
     wait  RXD, lo
     jmp   f, rx_noedge
     tphase r1
+    probe RXD                  ; the second BSS bit, 6, 10 and 14 cycles after the edge
+    jmp   lo, rx_bl
     probe RXD
-    jmp   hi, rx_edge          ; a glitch, not the edge
-    push
-rx_bl:                         ; second BSS bit: LOW at 6 cycles (above), and at 12 or 16
+    jmp   hi, rx_wait          ; HIGH at 6 and 10: the edge was a glitch (a glitch changes one sample at most)
     probe RXD
-    jmp   lo, rx_byte
+    jmp   hi, rx_noedge        ; HIGH, LOW, HIGH: the second BSS bit is HIGH
+    jmp   rx_push
+rx_bl:
     probe RXD
-    jmp   hi, rx_err_bss
+    jmp   lo, rx_push
+    probe RXD
+    jmp   hi, rx_noedge        ; LOW, HIGH, HIGH
+rx_push:
+    push                       ; the last byte, or the start word
 rx_byte:
     sri   2                    ; SR = 0x0002, then 8 bits shift in: 0x02bb
     bci   8
-    mov   to, r3
 rx_d:                          ; 8 data bits, MSB first
     probe.t RXD
     jmp   hi, rx_d_a1
