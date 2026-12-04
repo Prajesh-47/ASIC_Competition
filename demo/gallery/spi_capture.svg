@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
 <rect width="960" height="440" fill="#ffffff"/>
-<text x="12" y="19" font-size="14" font-weight="600">SPI flash read captured on chip: spi_flash_capture.s reads 6 bytes at 0x000100 with CAPON around it; capture.py turns capture memory into a VCD that PulseView's SPI decoder reads</text>
+<text x="12" y="19" font-size="14" font-weight="600">SPI flash read captured on chip: spi_flash_capture.s reads 6 bytes at 0x000100 with CAPON around it; capture.py turns capture memory into a VCD for PulseView</text>
 <text x="118" y="42" font-size="12" fill="#59636e">the pins, as the bus saw them</text>
 <line x1="118" y1="44" x2="118" y2="212" stroke="#d8dee4"/>
 <line x1="312.5" y1="44" x2="312.5" y2="212" stroke="#d8dee4"/>

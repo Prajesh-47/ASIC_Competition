@@ -6,10 +6,33 @@ on every pin, every cycle), against small device models written from each protoc
 
 | Path | Contents |
 |---|---|
+| `run_demos.py` | The four submission demos below, one command, every check printed |
 | `gallery.py` | Writes the timing diagrams below into `gallery/` |
+| `spi_flash_read.vcd` | Capture memory from the capture demo, as VCD: open it in PulseView or GTKWave |
 | `splicedemo.py` | The scenarios: device models, decoders and checks. Imports the model; changes nothing in it |
 | `svgwave.py` | The SVG renderer, standard library only |
 | `playground/` | The browser playground: assemble and run programs in the page |
+
+## Submission demos
+
+```sh
+python demo/run_demos.py            # all four, about 10 s; exits 1 if any check fails
+python demo/run_demos.py uart_mitm  # one of them
+python demo/run_demos.py --list
+```
+
+| Demo | Firmware | What it shows |
+|---|---|---|
+| `uart_mitm` | `uart_mitm.s` | **Man in the middle.** A sensor on A sends 4-byte frames (header, sequence number, reading, XOR check). SPLICE receives each byte in context 0, and context 1 sends it on to B through link 0, replacing every reading with 85 C and XORing the check byte with the difference, so B's check still passes |
+| `i2c_nack` | `i2c_nack.s` | **Fault injection.** The controller on A writes three bytes to a target on B; SPLICE hides the 3rd ACK, so the controller sees a NACK while the target saw nothing odd |
+| `uart_i2c` | `uart_i2c_bridge.s` | **Protocol bridge, no host.** UART bytes received in context 0 cross link 0 to an I2C controller in context 1, which writes each to the target at 0x20. The UART is faster, so bytes wait in the link. A NACK sends the byte to the host instead |
+| `spi_capture` | `spi_flash_capture.s` | **Capture to PulseView.** An SPI flash READ with `CAPON` and `CAPOFF` around it. Capture memory is read from the model and written as `spi_flash_read.vcd` by `host/splice_host/capture.py`, the converter the host CLI uses; the scenario reads the VCD back, and the capture alone decodes to the command, the address and "SPLICE" |
+
+Each also writes its diagram below, and `test/test_demos.py` runs the same firmware on the RTL:
+`cd test && make -B COCOTB_TEST_MODULES=test_demos` (not in the default run).
+
+On a board, the capture demo's VCD comes from `python3 -m splice_host capture` instead. PulseView opens VCD with
+its VCD import; set its SPI decoder's channels to SCK, MOSI, CS and MISO.
 
 ## Waveform gallery
 
@@ -17,7 +40,7 @@ Every diagram is generated. Each scenario also decodes the lines back and checks
 sent (the bytes, the CRC, the ACKs); `gallery.py` exits 1 if any check fails.
 
 ```sh
-python demo/gallery.py              # all 14, about 70 s: NEC and DALI are long frames
+python demo/gallery.py              # all 17, a minute or more: NEC and DALI are long frames
 python demo/gallery.py can i2c_nack # some of them
 python demo/gallery.py --list
 ```
@@ -40,6 +63,10 @@ In both I2C diagrams, A's SDA shows a short high pulse just before ACKs 1 and 2.
 drawing: the controller lets go of SDA a quarter-clock after the target has already pulled B low, and the
 bridge's holdoff (register 3, 64 cycles here) delays copying B back to A. SCL is low throughout, so I2C
 ignores it.
+
+Store and forward instead: B gets each byte a frame after A sent it, rewritten where the program says.
+
+![uart_mitm](gallery/uart_mitm.svg)
 
 ### Protocols
 
@@ -67,6 +94,14 @@ ignores it.
 
 ![four](gallery/four.svg)
 
+### A bridge between contexts, with no host
+
+![uart_i2c](gallery/uart_i2c.svg)
+
+### Capture to VCD
+
+![spi_capture](gallery/spi_capture.svg)
+
 ### What drives what
 
 | Diagram | Firmware | Stimulus and checks |
@@ -85,6 +120,9 @@ ignores it.
 | `uart_flip` | `uart_flip.s` | Chip A sends "Hi"; B must get each byte with one bit inverted |
 | `i2c_bridge` | `i2c_bridge.s` | Controller on A writes 0x10, 0xA5 to a target on B; every ACK must reach A |
 | `i2c_nack` | `i2c_nack.s` | The same, and A must see ACK, ACK, NACK while B's target ACKed all three |
+| `uart_mitm` | `uart_mitm.s` | A sensor sends 3 frames (25, 26, 27 C); B must get every reading as 85 C with a passing check byte, sequence numbers kept, and nothing at the host |
+| `uart_i2c` | `uart_i2c_bridge.s` | "Hi!" at 115200 baud on line 0; an I2C target at 0x20 must get each byte in its own ACKed write, and the host nothing |
+| `spi_capture` | `spi_flash_capture.s` | A flash model holds "SPLICE" at 0x000100; the host must get it, the capture's edges must match the pins, and the VCD must read back to the same edges |
 
 **What's idealised:** every line is a wired AND with a pull-up and instant edges; device models react on
 the next 20 ns cycle; the host pushes the moment the FIFO has room (a real host over SPI is slower). Pad
@@ -95,7 +133,8 @@ pictures of the same model.
 
 `playground/index.html` runs the same `splicedemo.py`, `svgwave.py` and `model/splice/` files in the browser
 through [Pyodide](https://pyodide.org). Pick a preset (each protocol and inline demo above, with its device
-models and decoders still attached) or a blank program, edit the assembly, **Assemble** to see errors,
+models and decoders still attached; all but `spi_capture`, which imports `host/splice_host/`, which the page
+doesn't load) or a blank program, edit the assembly, **Assemble** to see errors,
 warnings and the listing, then **Run** for N cycles to get the waveform and the decoder checks. Ctrl+Enter
 runs. `?preset=can&run=1` in the URL opens and runs a preset.
 
