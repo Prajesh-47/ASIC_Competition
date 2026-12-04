@@ -344,6 +344,9 @@ class RefDevice(Agent):
         self.log = []             # (us, what)
         self.listened = []        # (register, bytes) the host wrote to us
         self.answered = 0
+        self.stats = {}           # what -> [min, max] of every host time checked, us
+        self.resets = []          # global reset low times seen, us
+        self.r1 = None            # register 1, as a list of 2-8 bytes, for the host's long-answer test
         self.reset_state()
         self.srq_en = srq_en
 
@@ -357,6 +360,9 @@ class RefDevice(Agent):
         return 0x4000 | (0x2000 if self.srq_en else 0) | self.rng.randrange(16) << 8 | self.handler
 
     def check(self, what, got_us, want_us, tol=0.03 * 100):
+        key = " ".join(w for w in what.split() if not w.isdigit())
+        st = self.stats.setdefault(key, [got_us, got_us])
+        st[0], st[1] = min(st[0], got_us), max(st[1], got_us)
         if abs(got_us - want_us) > tol:
             self.error(f"{what} {got_us:.2f} us, want {want_us} +-{tol}")
 
@@ -367,6 +373,7 @@ class RefDevice(Agent):
             low = us(rise - fall)
             if low >= 3000:
                 self.log.append((us(rise), "reset"))
+                self.resets.append(low)
                 self.reset_state()
                 continue
             if low > 1100:
@@ -433,6 +440,8 @@ class RefDevice(Agent):
     def data_for(self, reg):
         if reg == 0:
             return self.events[0] if self.events else None
+        if reg == 1:
+            return self.r1
         if reg == 2 and self.kind == KEYBOARD:
             return self.r2
         if reg == 3:
@@ -443,13 +452,14 @@ class RefDevice(Agent):
         word = self.data_for(reg)
         if word is None:
             return
+        data = word if isinstance(word, list) else [word >> 8, word & 0xFF]
         yield Delay(stop_rise + self.tlt * US - self.t)
         if not self.bus.level:
             self.log.append((us(self.t), "bus busy at start"))
             self.collided = True
             return
         cell = round(self.cell * US)
-        for k, b in enumerate([1] + bits_of(word, 16)):
+        for k, b in enumerate([1] + [x for byte in data for x in bits_of(byte, 8)]):
             start = self.t
             self.low = True
             lo = round(cell * (0.35 if b else 0.65))
@@ -473,7 +483,7 @@ class RefDevice(Agent):
         self.answered += 1
         if reg == 0:
             self.events.pop(0)
-        self.log.append((us(self.t), f"talk r{reg} {word:04x}"))
+        self.log.append((us(self.t), f"talk r{reg} {bytes(data).hex()}"))
 
     def take(self, reg, stop_rise):
         f = yield Until(0, stop_rise + 400 * US)
@@ -788,7 +798,12 @@ async def dev_srq(bench, bus, host):
     out.append(op.srq_low)
     got, srq = await srq_poll(bench, host, [2, 3], 2)
     assert got == [(3, [0x81, 0x81])] and not srq, (got, srq)
-    await spi.send([key_event(0x26), mouse_word(2, 2)])  # both ask at once on a third address
+    # both ask at once on a third address. Host words reach the devices in order, and the keyboard takes
+    # the next word only while its own R0 is empty, so the mouse's word goes first (one attention passes it on)
+    await spi.send([mouse_word(2, 2)])
+    await bench.wait(10 * US)
+    await talk_reg(bench, host, 7, 0)
+    await spi.send([key_event(0x26)])
     await bench.wait(10 * US)
     op = await talk_reg(bench, host, 7, 0)
     assert op.srq, op.srq_low
@@ -889,6 +904,244 @@ def model_dev(scenario, extra=(), **kw):
     return out, bus, host
 
 
+# ------------------------------------------------------------------ host role
+HOST_SETUP = dict(nctx=1, odrain=1)
+
+
+class AdbHost:
+    """Drives trial3_adb_host.s over the host FIFO: 01cc (+ Listen data), 0200 reset, 0300 resolution,
+    04aa autopoll. Replies: 01bb per byte, then a status word."""
+
+    def __init__(self, bench):
+        self.bench, self.spi = bench, Host(bench)
+
+    async def word(self, limit=40000 * US):
+        got = await self.spi.collect(1, poll=20 * US, limit=limit)
+        assert got, "no reply from the host firmware"
+        return got[0]
+
+    async def xact(self, cmd, data=None):
+        """One transaction. Returns (bytes, status)."""
+        await self.spi.send([0x0100 | cmd] + ([data] if data is not None else []))
+        out = []
+        while True:
+            w = await self.word()
+            if w >> 8 == 0x01:
+                out.append(w & 0xFF)
+                continue
+            assert w >> 12 == 0xA, hex(w)
+            assert (w >> 8) & 0x0C == cmd & 0x0C, (hex(cmd), hex(w))
+            return out, w
+
+    async def talk(self, addr, reg):
+        return await self.xact(talk(addr, reg))
+
+    async def listen(self, addr, reg, word):
+        return await self.xact(listen(addr, reg), word)
+
+    async def reset(self):
+        await self.spi.send([0x0200])
+        assert await self.word() == 0xF002
+
+    async def resolve(self):
+        """Returns (moves, bitmap): moves as ('move', from, to) and ('back', from, to)."""
+        await self.spi.send([0x0300])
+        moves = []
+        while True:
+            w = await self.word(limit=400000 * US)
+            if w >> 8 == 0xC0:
+                moves.append(("move", w & 15, (w >> 4) & 15))
+            elif w >> 8 == 0xC1:
+                moves.append(("back", w & 15, (w >> 4) & 15))
+            elif w == 0xD000:
+                return moves, await self.word()
+            else:
+                raise AssertionError(hex(w))
+
+
+def status_count(st):
+    return st & 0x0F
+
+
+def addrs_of(bitmap):
+    return sorted(a for a in range(16) if bitmap >> a & 1)
+
+
+def host_bus(devices, extra=()):
+    return AdbBus([*devices, *extra])
+
+
+def chip_timing(bus):
+    """The chip's own drive, from its edges: every low time and every cell (fall to fall inside a frame)."""
+    lows, cells = [], []
+    e = bus.chip_edges
+    for (t0, a), (t1, b) in zip(e, e[1:]):
+        if a and not b:
+            lows.append(us(t1 - t0))
+    falls = [t for t, low in e if low]
+    for f0, f1 in zip(falls, falls[1:]):
+        if f1 - f0 <= 130 * US:
+            cells.append(us(f1 - f0))
+    return lows, cells
+
+
+async def host_basic(bench, bus, kb, mouse):
+    """Reset, Talk R0 with and without data, Talk R3, Listen R2 then Talk R2, an 8-byte and a 2-byte
+    register 1, Flush, Listen R3 $00 (address change), SendReset."""
+    h = AdbHost(bench)
+    await bench.wait(500 * US)
+    await h.reset()
+    assert kb.resets and mouse.resets, "no global reset seen"
+    kb.events.append(key_word(0x0C))
+    got, st = await h.talk(2, 0)
+    assert got == [0x0C, 0xFF] and st == 0xAC02, (got, hex(st))
+    import datetime
+    print(f"host: first Talk R0 at {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%dT%H:%M:%SZ}")
+    got, st = await h.talk(2, 0)
+    assert got == [] and st == 0xAC00, (got, hex(st))
+    got, st = await h.talk(2, 3)
+    assert len(got) == 2 and got[0] & 0xF0 == 0x60 and got[1] == 1 and st == 0xAC02, (got, hex(st))
+    got, st = await h.talk(3, 3)
+    assert len(got) == 2 and got[1] == 1, (got, hex(st))
+    _, st = await h.listen(2, 2, 0x0005)
+    assert st == 0xA800 and kb.listened[-1] == (2, [0x00, 0x05]), (hex(st), kb.listened)
+    assert (await h.talk(2, 2))[0] == [0xFF, 0xFD]
+    kb.r1 = [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]
+    got, st = await h.talk(2, 1)
+    assert got == kb.r1 and st == 0xAC08, (got, hex(st))
+    mouse.r1 = [0xA5, 0x5A]
+    got, st = await h.talk(3, 1)
+    assert got == [0xA5, 0x5A] and st == 0xAC02, (got, hex(st))
+    kb.events.append(key_word(0x0D))
+    _, st = await h.xact(flush(2))
+    assert st == 0xA000 and kb.events == [], (hex(st), kb.events)
+    assert (await h.talk(2, 0))[0] == []
+    _, st = await h.listen(2, 3, 0x2A00)                 # $00: address 10, SRQ enable on
+    assert kb.addr == 10
+    assert len((await h.talk(10, 3))[0]) == 2
+    assert (await h.talk(2, 3))[0] == []
+    _, st = await h.xact(SEND_RESET)
+    assert st == 0xA000 and kb.addr == 2
+    assert len((await h.talk(2, 3))[0]) == 2
+
+
+async def host_srq(bench, bus, kb, mouse):
+    """SRQ: Talk to the mouse while the keyboard has a key; the status shows the SRQ; with the keyboard's SRQ
+    enable cleared through Listen R3 $00 it doesn't. Then autopoll finds the asking device by itself."""
+    h = AdbHost(bench)
+    await bench.wait(500 * US)
+    kb.events.append(key_word(0x24))
+    got, st = await h.talk(3, 0)
+    assert got == [] and st == 0xAC80, (got, hex(st))
+    got, st = await h.talk(2, 0)
+    assert got == [0x24, 0xFF] and st == 0xAC02, (got, hex(st))
+    await h.listen(2, 3, 0x0200)                         # $00: address 2, SRQ enable off
+    assert not kb.srq_en
+    kb.events.append(key_word(0x25))
+    got, st = await h.talk(3, 0)
+    assert st == 0xAC00, hex(st)
+    assert (await h.talk(2, 0))[0] == [0x25, 0xFF]
+    await h.listen(2, 3, 0x2200)
+    # autopoll: find who's there, then poll the mouse; keys and moves arrive by SRQ
+    moves, bitmap = await h.resolve()
+    assert addrs_of(bitmap) == [2, 3], (moves, hex(bitmap))
+    await h.spi.send([0x0403])
+    seen = []
+    for dev, ev in [(kb, key_word(0x31)), (mouse, mouse_word(4, -2)), (kb, key_word(0xB1))]:
+        await h.spi.collect(2, poll=50 * US, limit=6000 * US)     # the active device's empty polls
+        dev.events.append(ev)
+        words = []
+        while not (len(words) >= 3 and words[-1] == 0xAC02):
+            words.append(await h.word())
+            assert len(words) < 40, [hex(w) for w in words]
+        assert words[-3:-1] == [0x100 | ev >> 8, 0x100 | ev & 0xFF], [hex(w) for w in words]
+        assert 0xAC80 in words and not dev.events, [hex(w) for w in words]
+        seen.append(len(words))
+    await h.spi.send([0x0000])
+    for _ in range(40):
+        if await h.word() == 0xF004:
+            break
+    else:
+        raise AssertionError("autopoll didn't stop")
+    return seen
+
+
+async def host_resolve(bench, bus, kb, m1, m2, rounds=2):
+    """The chip's walk with the keyboard and two mice at address 3: every device ends at its own address,
+    the bitmap matches, and both mice still answer Talk R0 where they ended up."""
+    h = AdbHost(bench)
+    await bench.wait(500 * US)
+    out = []
+    for k in range(rounds):
+        await h.reset()
+        m1.rng.seed(100 + k)
+        m2.rng.seed(200 + 3 * k)
+        moves, bitmap = await h.resolve()
+        addrs = sorted([kb.addr, m1.addr, m2.addr])
+        assert len(set(addrs)) == 3 and addrs_of(bitmap) == addrs, (moves, hex(bitmap), addrs)
+        for dev, ev in ((m1, mouse_word(1, 2)), (m2, mouse_word(-3, 4))):
+            dev.events.append(ev)
+            got, st = await h.talk(dev.addr, 0)
+            assert word_of(got) == ev, (dev.name, got, hex(st))
+        out.append((moves, addrs, m1.addr, m2.addr))
+    # handler changes on the moved mouse: 2 taken, 4 not spoken, $FF and $FD ignored, $FE moves it
+    m = max(m1, m2, key=lambda d: d.addr)
+    hs = []
+    for hd in (2, 4, 0xFF, 0xFD, 1):
+        await h.listen(m.addr, 3, (0x20 | m.addr) << 8 | hd)
+        hs.append((await h.talk(m.addr, 3))[0][1])
+    assert hs == [2, 2, 2, 2, 1], hs
+    await h.listen(m.addr, 3, 0x29FE)
+    assert m.addr == 9 and len((await h.talk(9, 3))[0]) == 2
+    return out, hs
+
+
+async def host_tolerance(bench, bus, *devs):
+    """Devices whose cells are 30% fast or slow, and whose Tlt is 160 or 240 us: the host reads them all."""
+    h = AdbHost(bench)
+    await bench.wait(500 * US)
+    out = []
+    for d in devs:
+        d.events.append(key_word(0x12) if d.kind == KEYBOARD else mouse_word(9, -9))
+        want = d.events[0]
+        got, st = await h.talk(d.addr, 0)
+        assert word_of(got) == want and status_count(st) == 2 and not st & 0x40, (d.name, got, hex(st))
+        out.append((d.name, d.cell, d.tlt))
+    return out
+
+
+async def host_errors(bench, bus, kb, jam):
+    """A jammer pulls the line low inside the keyboard's answer: the keyboard aborts (collision), the host
+    flags the short frame (0x40), and the next Talk R0 gets the key whole."""
+    h = AdbHost(bench)
+    await bench.wait(500 * US)
+    kb.events.append(key_word(0x40))
+    jam.k = 13                       # inside the answer: the command's 9 falls, then the start bit and 3 more
+    got, st = await h.talk(2, 0)
+    assert jam.jams and st & 0x40 and len(got) < 2, (got, hex(st), jam.jams)
+    assert kb.collided and kb.events, kb.log[-2:]
+    got, st = await h.talk(2, 0)
+    assert got == [0x40, 0xFF] and st == 0xAC02, (got, hex(st))
+    return st
+
+
+def model_host(scenario, devices, extra=(), **kw):
+    bus = host_bus(devices, extra)
+    prog = firmware("trial3_adb_host.s")
+    out = on_model(prog, bus, lambda b: scenario(b, bus, *devices, **kw), **HOST_SETUP)
+    assert not bus.errors, bus.errors[:5]
+    return out, bus
+
+
+def host_stats(devices):
+    st = {}
+    for d in devices:
+        for k, (a, b) in d.stats.items():
+            s = st.setdefault(k, [a, b])
+            s[0], s[1] = min(s[0], a), max(s[1], b)
+    return {k: (round(a, 2), round(b, 2)) for k, (a, b) in st.items()}
+
+
 @cocotb_test()
 async def test_adb_dev_basic(dut):
     host, bus = dev_bus()
@@ -900,6 +1153,80 @@ async def test_adb_dev_basic(dut):
                   f"{max(f[2] for f in frames):.2f} us")
 
 
+
+@cocotb_test()
+async def test_adb_dev_srq_and_reset(dut):
+    host, bus = dev_bus()
+
+    async def sc(b):
+        lows = await dev_srq(b, bus, host)
+        await dev_reset_pulse(b, bus, host)
+        return lows
+    lows = await on_rtl(dut, firmware("trial3_adb_dev.s"), bus, sc, **DEV_SETUP)
+    assert not bus.errors, bus.errors[:5]
+    dut._log.info(f"ADB device SRQ stop-bit lows: {lows} us")
+
+
+@cocotb_test()
+async def test_adb_dev_tolerance(dut):
+    for scale in (0.7, 1.3):
+        host, bus = dev_bus()
+        ops = await on_rtl(dut, firmware("trial3_adb_dev.s"), bus,
+                           lambda b: dev_tolerance(b, bus, host, scale), **DEV_SETUP)
+        assert not bus.errors, bus.errors[:5]
+        frames = check_device_frames(ops)
+        dut._log.info(f"ADB device, host times x{scale}: {len(frames)} answers, Tlt "
+                      f"{min(f[0] for f in frames):.2f}-{max(f[0] for f in frames):.2f} us")
+
+
+@cocotb_test()
+async def test_adb_dev_collision_and_resolution(dut):
+    ref, jam = RefDevice(MOUSE, "ref_mouse"), Jammer()
+    host, bus = dev_bus((ref, jam))
+    rounds, hs = await on_rtl(dut, firmware("trial3_adb_dev.s"), bus,
+                              lambda b: dev_collision(b, bus, host, ref, jam), **DEV_SETUP)
+    assert not bus.errors, bus.errors[:5]
+    dut._log.info(f"ADB device resolution rounds: {rounds}, handlers {hs}")
+
+
+async def rtl_host(dut, scenario, devices, extra=()):
+    bus = host_bus(devices, extra)
+    out = await on_rtl(dut, firmware("trial3_adb_host.s"), bus, lambda b: scenario(b, bus, *devices), **HOST_SETUP)
+    assert not bus.errors, bus.errors[:5]
+    return out, bus
+
+
+@cocotb_test()
+async def test_adb_host_basic(dut):
+    kb, mo = RefDevice(KEYBOARD), RefDevice(MOUSE)
+    _, bus = await rtl_host(dut, host_basic, (kb, mo))
+    lows, cells = chip_timing(bus)
+    dut._log.info(f"ADB host timing seen by the devices: {host_stats((kb, mo))}; resets {kb.resets} us; "
+                  f"chip cells {min(cells):.2f}-{max(cells):.2f} us")
+
+
+@cocotb_test()
+async def test_adb_host_srq_and_autopoll(dut):
+    seen, _ = await rtl_host(dut, host_srq, (RefDevice(KEYBOARD), RefDevice(MOUSE)))
+    dut._log.info(f"ADB host autopoll: words per event {seen}")
+
+
+@cocotb_test()
+async def test_adb_host_address_resolution(dut):
+    kb, m1, m2 = RefDevice(KEYBOARD), RefDevice(MOUSE, "mouse1"), RefDevice(MOUSE, "mouse2")
+    (rounds, hs), _ = await rtl_host(dut, host_resolve, (kb, m1, m2))
+    dut._log.info(f"ADB host resolution: {rounds}, handlers {hs}")
+
+
+@cocotb_test()
+async def test_adb_host_device_tolerance_and_errors(dut):
+    devs = (RefDevice(KEYBOARD, cell=70, tlt=160), RefDevice(MOUSE, cell=130, tlt=240))
+    await rtl_host(dut, host_tolerance, devs)
+    kb, jam = RefDevice(KEYBOARD), Jammer()
+    bus = host_bus((kb,), (jam,))
+    st = await on_rtl(dut, firmware("trial3_adb_host.s"), bus, lambda b: host_errors(b, bus, kb, jam), **HOST_SETUP)
+    assert not bus.errors, bus.errors[:5]
+
 if __name__ == "__main__":
     import time
     t0 = time.time()
@@ -910,10 +1237,27 @@ if __name__ == "__main__":
         print(check_device_frames(ops))
     if "srq" in sys.argv:
         print(model_dev(dev_srq)[0])
+    if "dreset" in sys.argv:
+        print(model_dev(dev_reset_pulse)[0])
     if "tol" in sys.argv:
         for s_ in (0.7, 1.3):
             ops, bus, host = model_dev(dev_tolerance, scale=s_)
             print(s_, check_device_frames(ops))
+    if "hbasic" in sys.argv:
+        kb, mo = RefDevice(KEYBOARD), RefDevice(MOUSE)
+        model_host(host_basic, (kb, mo))
+        print(host_stats((kb, mo)), kb.resets)
+    if "hsrq" in sys.argv:
+        print(model_host(host_srq, (RefDevice(KEYBOARD), RefDevice(MOUSE)))[0])
+    if "hres" in sys.argv:
+        kb, m1, m2 = RefDevice(KEYBOARD), RefDevice(MOUSE, "mouse1"), RefDevice(MOUSE, "mouse2")
+        print(model_host(host_resolve, (kb, m1, m2))[0])
+    if "htol" in sys.argv:
+        devs = (RefDevice(KEYBOARD, cell=70, tlt=160), RefDevice(MOUSE, cell=130, tlt=240))
+        print(model_host(host_tolerance, devs)[0])
+    if "herr" in sys.argv:
+        kb, jam = RefDevice(KEYBOARD), Jammer()
+        print(model_host(host_errors, (kb,), extra=(jam,), jam=jam)[0])
     if "coll" in sys.argv:
         ref, jam = RefDevice(MOUSE, "ref_mouse"), Jammer()
         print(model_dev(dev_collision, extra=(ref, jam), ref=ref, jam=jam)[0])

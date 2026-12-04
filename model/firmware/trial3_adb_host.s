@@ -50,10 +50,16 @@ one_go: call    setcmd
         push
         jmp     main
 
-greset: set     L, 0
-        delay   (3200 * US) // NCTX - 1
-        set     L, 1
-        delay   (3000 * US) // NCTX
+greset: set     L, 0            ; 4 x 800 us low
+        ldi     r0, 4
+gr_lo:  ldi     r1, (800 * US) // NCTX - 4
+        dlyr    r1
+        djnz    r0, gr_lo
+        set     L, 1            ; 4 x 750 us for the devices
+        ldi     r0, 4
+gr_hi:  ldi     r1, (750 * US) // NCTX - 4
+        dlyr    r1
+        djnz    r0, gr_hi
         ldi     r1, 0xF002
         mov     sr, r1
         push
@@ -78,7 +84,8 @@ bo_end: ret
 ; ------------------------------------------------------------------ one transaction
 ; In: SR = command byte twice, TO = Listen data. Out: r0 = status. Uses r1, SR, BC, TO. Calls nothing.
 xact:   set     L, 0            ; attention
-        delay   (800 * US) // NCTX - 1
+        ldi     r1, (800 * US) // NCTX - 4
+        dlyr    r1
         set     L, 1            ; sync
         delay   (65 * US) // NCTX - 2
         bci     8
@@ -128,6 +135,7 @@ xl:     set     L, 0
         set     L, 0
         delay   (65 * US) // NCTX - 1
         set     L, 1
+        delay   (200 * US) // NCTX  ; the bus idles a Tlt before the next attention
         ret
 
 ; Talk: a start bit within 300 us, then each cell is sampled half the previous cell after its fall
@@ -269,13 +277,17 @@ w_back: ldi     r1, 0x0F00      ; move the last one back, if any
         add     r1, 0x0B
         call    setcmd
         call    xact
-        ldi     r1, 0x0F00
-        and     r1, r2
-        shr     r1, 8
+        mov     sr, r2          ; r1 = the last address: r2's bits 11-8
+        mov     r1, low
+        ldi     r0, 15
+        and     r1, r0
+        mov     to, r1          ; kept for the report
         call    bitof
         xor     r3, r1
-        ldi     r1, 0x0F0F      ; report C1la
+        ldi     r1, 15          ; report C1an: from n back to a
         and     r1, r2
+        shl     r1, 4
+        add     r1, to
         ldi     r0, 0xC100
         add     r1, r0
         mov     sr, r1
