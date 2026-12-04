@@ -8,7 +8,7 @@
 ; crossing, then the opposite level held at least 1.2 us. No Manchester bit holds a level longer than 1 us,
 ; so nothing inside a word passes. The crossing between the two is the sync's middle and its direction is
 ; the word's kind. After the first word of a message, the next one must start at once: its mid-sync must
-; fall 1.6-2.3 us after the last parity bit's middle, with no crossing at all from 0.75 us after it (a bit
+; fall 1.5-2.4 us after the last parity bit's middle, with no crossing at all from 0.76 us after it (a bit
 ; there means a long word). Then the line coder decodes Manchester with clock recovery, F on a bad bit, and
 ; parity is a one-bit CRC.
 ;
@@ -21,16 +21,20 @@
 ; 0xC0nn busy (status only, no data sent), 0xE1nn a bad word after nn, 0xE2nn the data stopped short
 ; (count low or a gap), 0xE3nn too many words, 0xE4nn superseded by a new command, 0xE5nn RT->RT: no
 ; valid status from the transmitting RT, 0xE6nn a word after a transmit command, 0xE7nn another RT's
-; command in the middle, 0xE8nn an illegal broadcast. Transmit commands take their data words from the
+; command in the middle, 0xE8nn an illegal broadcast, 0xE900 a transmit command that was a long word
+; (ignored, no Message Error). Transmit commands take their data words from the
 ; host (0 if it has none).
 .equ RT, 5                  ; this terminal's address (0-30)
 .equ RA, 4
 .equ TXP, 0
 .equ TXN, 1
 .equ HB, 25                 ; cycles a half bit
-.equ T1, 46                 ; after the parity's middle + 1.0 us: no crossing until + 1.6 us
-.equ T2, 31                 ; then the mid-sync, by + 2.3 us
-.equ CONF, 57               ; the level after a mid-sync holds 1.2 us
+.equ T1, 37                 ; from the parity's middle + 0.76 us: no crossing until + 1.5 us (a long word's
+                            ; extra bit crosses at + 1.0 us; the next mid-sync, 2.0 us nominal, can come at
+                            ; 1.68 us with 150 ns on each of its two intervals)
+.equ T2, 40                 ; then the mid-sync, by + 2.4 us (2.32 us late at 150 ns an interval)
+.equ CONF, 50               ; the level after a mid-sync holds 1.04 us, and decode's first sample lands mid-way
+                            ; between the sync's end and bit 0's middle (1.75 us after the mid-sync)
 .equ H1, 59                 ; hunting: a sync's first half holds at least 1.26 us
 .equ H2, 50                 ; and ends by 2.3 us
 .equ RESP, 150              ; quiet decided, to the status word's first tick
@@ -62,7 +66,12 @@ tx_chk: cmpi    r0, 0
         jmp     z, tx_go
         cmpi    r0, 3
         jmp     z, tx_sup
-        ldi     r0, 0xE600    ; a word after a transmit command: not answered
+        cmpi    r0, 1         ; a crossing straight after the parity: the command was a long word,
+        jmp     nz, tx_dw     ; invalid, so ignored without Message Error
+        ldi     r0, 0xE900
+        call    term
+        jmp     idle
+tx_dw:  ldi     r0, 0xE600    ; a word after a transmit command: not answered
         jmp     fail
 tx_sup: ldi     r1, 0
         call    term4
