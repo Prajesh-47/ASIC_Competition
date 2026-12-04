@@ -337,11 +337,13 @@ Host software (Python): assembler, loader, CLI (`python3 -m splice_host`: setup,
 7. **Gate level and timing:** the same cocotb tests on the post-route netlist in CI, and a job that fails on any negative setup or hold slack at any corner.
 8. **AI use:** where AI wrote tests or RTL and how each was checked independently is logged in [`ai-log.md`](ai-log.md).
 
-## 10. Demos (planned, not yet in the repo)
-1. **UART man-in-the-middle:** MCU ↔ sensor; SPLICE rewrites a reading in flight.
-2. **I2C fault injection:** flip an ACK → NACK on the 3rd transaction; show the MCU driver's error path (or its bug).
-3. **Auto-baud sniff:** unknown UART → detected rate + decoded bytes.
-4. **SPI flash read capture** → PulseView decode.
+## 10. Demos
+
+Each runs with `python demo/run_demos.py` (golden model, standard library only) and on RTL with `make COCOTB_TEST_MODULES=test_demos`. Waveforms are in `demo/gallery/`, and every demo checks its own result.
+1. **UART man-in-the-middle** (`uart_mitm.s`): two contexts and a link; every sensor reading from A reaches B as 85 C, with the frame's check byte repaired so B can't tell.
+2. **I2C NACK injection** (`i2c_nack.s`): the controller on A sees ACK, ACK, NACK while the target on B ACKed all three.
+3. **Protocol bridge with no host** (`uart_i2c_bridge.s`): UART receive in one context feeds an I2C controller in another through a link FIFO; a NACK is reported to the host.
+4. **Capture to PulseView** (`spi_flash_capture.s`): an SPI flash read recorded by the capture unit and written to `demo/spi_flash_read.vcd`; SPI decoded from the capture alone matches the pins.
 
 ---
 
