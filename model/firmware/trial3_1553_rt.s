@@ -4,7 +4,7 @@
 ; and 1) drive it positive or negative, both low to leave it idle. AUX_IN0-3 (lines 8-11), active low, set
 ; the status word's Service Request, Busy, Subsystem Flag and Terminal Flag bits.
 ;
-; Receiving. A sync is found by its shape, with WAIT timeouts: a level held 1.26-2.3 us that ends in a
+; Receiving. A sync is found by its shape, with WAIT timeouts: a level held 1.26-1.75 us that ends in a
 ; crossing, then the opposite level held at least 1.2 us. No Manchester bit holds a level longer than 1 us,
 ; so nothing inside a word passes. The crossing between the two is the sync's middle and its direction is
 ; the word's kind. After the first word of a message, the next one must start at once: its mid-sync must
@@ -36,7 +36,8 @@
 .equ CONF, 50               ; the level after a mid-sync holds 1.04 us, and decode's first sample lands mid-way
                             ; between the sync's end and bit 0's middle (1.75 us after the mid-sync)
 .equ H1, 59                 ; hunting: a sync's first half holds at least 1.26 us
-.equ H2, 50                 ; and ends by 2.3 us
+.equ H2, 22                 ; and ends by 1.75 us: a data sync followed by a 1 holds 2.0 us, so it never
+                            ; passes for a command sync, even at 160 ns (a data sync then a 0 fails CONF)
 .equ RESP, 150              ; quiet decided, to the status word's first tick
 .equ RTRT, 2740             ; RT->RT: the transmitting RT's status must start within about 57 us
 
@@ -97,13 +98,46 @@ cmd_hi: cmpu    r0, 0xF8
         jmp     f, rx_new
         jmp     cmd_tx
 
-; another RT's message: follow its words, so its data words are skipped and a command after it is seen
-other:  call    nextw_late
-oth:    cmpi    r0, 3
-        jmp     z, cmd_late
+; another RT's message, or another RT's status word: follow its words, so its data words are skipped and a
+; command after it is seen. The bus monitor (stretch tier) reports each such burst to the host as a record:
+; the first word, the data words straight after it, then 0xFFFF and 0xF0kk, kk being how it ended (0 the bus
+; went quiet, 1 a crossing where none may be, 3 a command or status word straight after, 4 an invalid word)
+other:  push
+        call    nextw_late
+oth:    cmpi    r0, 0
+        jmp     z, idle_m
         cmpi    r0, 2
-        jmp     nz, idle
-        call    nextw
+        jmp     z, oth_d
+        cmpi    r0, 3
+        jmp     z, oth_c
+        call    mterm
+        jmp     idle
+oth_c:  call    mterm         ; SR (the next command) kept
+        jmp     cmd_late
+; quiet: hunt at once, since a status word's sync can start 2.5 us after the parity's middle, as nextw
+; decides the bus is quiet; end the record after (or after 14 us of quiet). If RX+ is already high, it rose
+; since nextw saw it low,
+; a few cycles ago, so the first half's 1.26 us is shortened by that much
+idle_m: probe   RA
+        jmp     lo, idle_h
+        ldi     r0, H1 - 14
+        bci     1
+        call    huntq
+        jmp     idle_r
+idle_h: ldi     r0, 700       ; or nothing within 14 us: the record ends anyway
+        call    huntd
+idle_r: cmpi    r0, 3
+        ldi     r0, 0
+        jmp     nz, idle_b
+        call    mterm
+        jmp     cmd_late      ; (hunt found a command or status word: mterm made it late)
+idle_b: call    mterm
+        jmp     idle
+oth_d:  push
+        cmpu    sr, 0xFFFF
+        jmp     nz, oth1
+        push
+oth1:   call    nextw
         jmp     oth
 
 ; a command word too late for nextw: sorted the same way, then nextw_late
@@ -355,6 +389,19 @@ tm_n:   add     r2, r1
         push
         mov     sr, r0
         ret
+; the monitor's record end: 0xFFFF, then 0xF000 + r0. SR, r1 and r3 are kept
+mterm:  ldi     r2, 0xF000
+        add     r2, r0
+        mov     to, r2
+        mov     r2, sr
+        ldi     r0, 0xFFFF
+        mov     sr, r0
+        push
+        mov     sr, to
+        push
+        mov     sr, r2
+        ret
+
 term:   ldi     r2, 0xFFFF
         mov     sr, r2
         push
@@ -404,7 +451,7 @@ hu1:    cmpu    r0, r0        ; F = 0
         wait    RA, hi
         jmp     f, hu_to
         ldi     r0, H1
-        mov     to, r0
+huntq:  mov     to, r0
         wait    RA, lo        ; the first half holds
         jmp     nf, hu_no
         ldi     r0, H2

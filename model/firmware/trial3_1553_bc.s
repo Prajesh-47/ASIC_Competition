@@ -24,7 +24,7 @@
 .equ T2, 40
 .equ CONF, 50
 .equ H1, 59
-.equ H2, 50
+.equ H2, 22                 ; as the RT's: a sync's first half ends by 1.75 us
 .equ NR, 660                ; from the bus going idle (+0.5 us after our last mid-parity): the status sync's
                             ; first half must start within 13.2 us, so a mid-sync up to about 15 us after
                             ; the mid-parity is taken (1553B 4.5.1.? / picks.md: no-response >= 14 us)

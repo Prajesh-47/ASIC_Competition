@@ -718,7 +718,10 @@ class Run:
 
     def __init__(self, bus, bc, got, rts=None):
         self.bus, self.bc, self.got, self.rts = bus, bc, got, rts
-        self.records = parse_records(got)
+        every = parse_records(got)
+        # the bus monitor's records (other RTs' traffic) end in 0xF0kk; the RT's own never do
+        self.monitor = [r for r in every if r[2] is not None and r[2] >> 8 == 0xF0]
+        self.records = [r for r in every if r not in self.monitor]
 
     def chip_steps(self):
         return [e[1] for e in self.bc.log if e[0] == "chip"]
@@ -1047,6 +1050,99 @@ def sc_jitter_grid(jitter=4):
     return steps, feed, sc_jitter_check(want)
 
 
+
+def sc_hunt(n=16, seed=5, jitter=8):
+    """Hunting for a sync in the middle of a message: another RT's 32-word messages, at 160 ns jitter, with a
+    parity error in the first data word, so the RT hunts through 31 data words. Their data syncs must never
+    pass for a command (a data sync then a 1 holds the bus 2.0 us; a data sync then a 0 is followed by 0.5
+    us). The data words hold this RT's commands, so a false sync could answer. Then a Transmit Status Word."""
+    rng = random.Random(seed)
+    steps = []
+    for _ in range(n):
+        data = [rng.choice([command(5, 1, 0, 2), command(5, 0, 1, 1), rng.getrandbits(16)]) for _ in range(32)]
+        ws = dws(data)
+        ws[0].parity_flip = 1
+        steps += [send(cw(6, 0, 1, 0), *ws, jitter=jitter), chip(0)]
+    steps += [tsw(), chip(1)]
+
+    def check(r):
+        r.check_clean()
+        assert r.answers() == [[]] * n + [[status(5)]], r.answers()
+        assert r.records == [(command(5, 1, 0, 2), [], 0xA000)], r.records
+    return steps, [], check
+
+
+def sc_monitor(n=40, seed=9, jitter=8):
+    """The bus monitor alongside the RT (stretch): random traffic between the BC and other RTs (receive,
+    transmit, RT->RT, mode codes, a parity error), model RTs answering 4-12 us late, every crossing up to 160
+    ns off, mixed with messages to this RT. The monitor must report every word of the other traffic, as
+    bursts, and nothing else; the RT must answer its own messages as before."""
+    rng = random.Random(seed)
+    others = [1, 6, 17, 30]
+    steps, mon, recs, answers = [], [], [], []
+
+    def words(k):
+        return [rng.getrandbits(16) for _ in range(k)]
+
+    def rep(a, flags=0, data=()):
+        # 4.2 us at least: the jitter moves the mid-sync up to 160 ns, and 1553B's minimum is 4.0
+        return reply(W(a << 11 | flags, "cmd"), *dws(data), delay=rng.uniform(4.2, 12.0), jitter=jitter)
+
+    # first, other RTs answering at exactly 4.0 us, no jitter: the monitor must hunt at once
+    for last in (0x0000, 0x0001):
+        cmd = command(6, 0, 1, 1)
+        steps += [send(W(cmd, "cmd"), W(last)), reply(W(6 << 11, "cmd"), delay=4.0), chip(0, timeout=14)]
+        mon += [(cmd, [last], 0xF000), (6 << 11, [], 0xF000)]
+        cmd = command(6, 1, 1, 2)
+        steps += [send(W(cmd, "cmd")), reply(W(6 << 11, "cmd"), W(last), W(7), delay=4.0), chip(0, timeout=14)]
+        mon += [(cmd, [], 0xF000), (6 << 11, [last, 7], 0xF000)]
+
+    for _ in range(n):
+        kind = rng.choice(["rx", "tx", "rtrt", "mode", "bad", "ours"])
+        a = rng.choice(others)
+        wc = rng.randrange(32)
+        cnt = wc or 32
+        opt = dict(gap=rng.uniform(4.0, 12.0), jitter=jitter)
+        flags = rng.choice([0, 0, SRQ, BUSY | TF])
+        if kind == "rx":
+            cmd, data = command(a, 0, rng.randrange(1, 31), wc), words(cnt)
+            steps += [send(W(cmd, "cmd"), *dws(data), **opt), rep(a, flags), chip(0, timeout=14)]
+            mon += [(cmd, data, 0xF000), (a << 11 | flags, [], 0xF000)]
+        elif kind == "tx":
+            cmd, data = command(a, 1, rng.randrange(1, 31), wc), words(cnt)
+            steps += [send(W(cmd, "cmd"), **opt), rep(a, flags, data), chip(0, timeout=14)]
+            mon += [(cmd, [], 0xF000), (a << 11 | flags, data, 0xF000)]
+        elif kind == "rtrt":
+            b = rng.choice([x for x in others if x != a])
+            ca, cb, data = command(a, 0, 3, wc), command(b, 1, 4, wc), words(cnt)
+            steps += [send(W(ca, "cmd"), W(cb, "cmd"), **opt), rep(b, 0, data), rep(a, flags), chip(0, timeout=14)]
+            mon += [(ca, [], 0xF003), (cb, [], 0xF000), (b << 11, data, 0xF000), (a << 11 | flags, [], 0xF000)]
+        elif kind == "mode":
+            cmd = command(a, 1, rng.choice([0, 31]), rng.choice([1, 2, 8]))
+            steps += [send(W(cmd, "cmd"), **opt), rep(a, flags), chip(0, timeout=14)]
+            mon += [(cmd, [], 0xF000), (a << 11 | flags, [], 0xF000)]
+        elif kind == "bad":
+            wc = rng.randrange(1, 32)
+            cmd, data = command(a, 0, 1, wc), words(wc)
+            k = rng.randrange(wc)
+            ws = dws(data)
+            ws[k].parity_flip = 1
+            steps += [send(W(cmd, "cmd"), *ws, **opt), chip(0, timeout=14)]
+            mon += [(cmd, data[:k], 0xF004)]
+        else:
+            cmd, data = command(5, 0, 2, wc), words(cnt)
+            steps += [send(W(cmd, "cmd"), *dws(data), **opt), chip(1)]
+            recs.append((cmd, data, 0xA000 | cnt))
+            answers.append(len(steps))
+
+    def check(r):
+        r.check_clean()
+        assert r.records == recs, (len(r.records), len(recs))
+        assert len(r.monitor) == len(mon), (len(r.monitor), len(mon))
+        bad = [(k, a, b) for k, (a, b) in enumerate(zip(r.monitor, mon)) if a != b]
+        assert not bad, bad[:3]
+    return steps, [], check
+
 class RtRef:
     """What a 1553B RT at address `rt` answers, kept from the standard (status flags, last command), for the
     random message mix. Each method returns (BC steps, the chip's expected words, the expected host record or
@@ -1213,6 +1309,18 @@ async def test_rt_errors(dut):
 async def test_rt_supersede_and_other_rts(dut):
     """A superseding command is obeyed; other RTs' commands and their data words are ignored."""
     await rt_rtl(dut, sc_supersede)
+
+
+@cocotb_test()
+async def test_rt_hunt_through_data(dut):
+    """Hunting through another RT's data words after an error finds no false command."""
+    await rt_rtl(dut, sc_hunt)
+
+
+@cocotb_test()
+async def test_rt_with_bus_monitor(dut):
+    """Stretch: the bus monitor reports every word of other RTs' traffic while the RT works."""
+    await rt_rtl(dut, sc_monitor)
 
 
 @cocotb_test()
@@ -1401,6 +1509,74 @@ def sc_bc_errors():
     return msgs, rts, check
 
 
+
+def sc_bc_mix(n=60, seed=11, jitter=8):
+    """A random mix of `n` BC messages to model RTs answering 4-12 us late with every crossing up to `jitter`
+    cycles off: BC->RT and RT->BC of every count, mode codes, broadcasts, RT->RT. Checks every record and
+    what every RT received, and the BC's gaps and words."""
+    rng = random.Random(seed)
+    addrs = [1, 7, 18, 30]
+    rts = {a: dict(delay=rng.uniform(4.0, 12.0), jitter=jitter, vector=0x1000 + a) for a in addrs}
+    last = {a: 0 for a in addrs}
+    msgs, want, rx = [], [], {a: [] for a in addrs}
+    for _ in range(n):
+        kind = rng.choice(["rx", "rx", "tx", "tx", "mode", "bcast", "rtrt"])
+        a = rng.choice(addrs)
+        wc = rng.randrange(32)
+        cnt = wc or 32
+        sa = rng.randrange(1, 31)
+        if kind == "rx":
+            cmd = command(a, 0, sa, wc)
+            data = [rng.getrandbits(16) for _ in range(cnt)]
+            msgs.append(bc_msg(cmd, data))
+            want.append(([a << 11], 0xA001))
+            rx[a].append((cmd, data))
+            last[a] = cmd
+        elif kind == "tx":
+            cmd = command(a, 1, sa, wc)
+            msgs.append(bc_msg(cmd))
+            want.append(([a << 11] + model_data(a, sa, cnt), 0xA001 + cnt))
+            last[a] = cmd
+        elif kind == "mode":
+            code = rng.choice([1, 2, 8, 16, 17, 18])
+            cmd = command(a, 0 if code == 17 else 1, rng.choice([0, 31]), code)
+            if code == 17:
+                d = [rng.getrandbits(16)]
+                msgs.append(bc_msg(cmd, d))
+                rx[a].append((cmd, d))
+                want.append(([a << 11], 0xA001))
+            else:
+                msgs.append(bc_msg(cmd))
+                extra = {16: [0x1000 + a], 18: [last[a]]}.get(code, [])
+                want.append(([a << 11] + extra, 0xA001 + len(extra)))
+                if code not in (16, 18, 2):
+                    rx[a].append((cmd, []))
+            if code not in (2, 18):
+                last[a] = cmd
+        elif kind == "bcast":
+            cmd = command(31, 0, sa, wc)
+            data = [rng.getrandbits(16) for _ in range(cnt)]
+            msgs.append(bc_msg(cmd, data))
+            want.append(([], 0xB000))
+            for b in addrs:
+                rx[b].append((cmd, data))
+        else:
+            b = rng.choice([x for x in addrs if x != a])
+            cmd_rx, cmd_tx = command(a, 0, sa, wc), command(b, 1, rng.randrange(1, 31), wc)
+            msgs.append(bc_rtrt(cmd_rx, cmd_tx))
+            data = model_data(b, cmd_tx >> 5 & 31, cnt)
+            want.append(([b << 11] + data + [a << 11], 0xA002 + cnt))
+            rx[a].append((cmd_rx, data))
+            last[a], last[b] = cmd_rx, cmd_tx
+
+    def check(r):
+        r.check_clean()
+        assert len(r.records) == len(want)
+        assert r.records == want, [(k, a, b) for k, (a, b) in enumerate(zip(r.records, want)) if a != b][:3]
+        for a in addrs:
+            assert r.rts.received[a] == rx[a], a
+    return msgs, rts, check
+
 def run_bc_model(sc, **kw):
     msgs, rts, check = sc()
     r = bc_on_model(msgs, rts, **kw)
@@ -1434,11 +1610,18 @@ async def test_bc_reply_errors(dut):
     """Bad status parity, wrong address, bad data word, short and long replies, Busy, short RT->RT."""
     await run_bc_rtl(dut, sc_bc_errors)
 
+
+@cocotb_test()
+async def test_bc_random_mix(dut):
+    """60 random BC messages, model RTs answering 4-12 us late at 160 ns jitter."""
+    await run_bc_rtl(dut, sc_bc_mix)
+
 MODEL_SCENARIOS = [("basic", sc_basic), ("formats", sc_formats), ("modes", sc_modes), ("flags", sc_flags),
                    ("errors", sc_errors), ("supersede", sc_supersede), ("jitter160", sc_jitter160),
-                   ("stress", sc_stress)]
+                   ("hunt", sc_hunt), ("monitor", sc_monitor), ("stress", sc_stress)]
 
-BC_SCENARIOS = [("bc_formats", sc_bc_formats), ("bc_timeout", sc_bc_timeout), ("bc_errors", sc_bc_errors)]
+BC_SCENARIOS = [("bc_formats", sc_bc_formats), ("bc_timeout", sc_bc_timeout), ("bc_errors", sc_bc_errors),
+                ("bc_mix", sc_bc_mix)]
 
 if __name__ == "__main__":
     import traceback
