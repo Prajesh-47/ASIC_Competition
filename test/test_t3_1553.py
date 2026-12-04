@@ -373,6 +373,11 @@ class ScriptBC(Agent):
     def step(self, t):
         while self.k < len(self.steps):
             kind, arg, opt = self.steps[self.k]
+            if kind == "aux":   # the RT's flag pins, set by the test
+                self.bus.ui_aux = arg
+                self.log.append(("aux", dict(value=arg)))
+                self.k += 1
+                continue
             if kind in ("send", "reply"):
                 bus = opt.get("bus", 0)
                 after = opt.get("gap", 10) if kind == "send" else opt.get("delay", 8)
@@ -809,6 +814,209 @@ async def run_scenario_rtl(dut, sc, **kw):
     return r
 
 
+def tsw(rt=5):
+    return send(cw(rt, 1, 0, 2))
+
+
+def sc_formats():
+    """Every message format, the RT at address 5: BC->RT with 1 and 32 (count 0) words, RT->BC with 1 and
+    32 words (the host keeps the FIFO fed), broadcast receive (no status; Broadcast Command Received shows
+    in the next Transmit Status Word), RT->RT with this RT receiving (model RT 9 transmits 4 words) and
+    transmitting (model RT 9 receives 3 and answers), and a broadcast RT->RT."""
+    big = [(k * 0x0951 + 0x1234) & 0xFFFF for k in range(32)]
+    tx32 = [(k * 0x3131 + 7) & 0xFFFF for k in range(32)]
+    rtrt = [0x0101, 0x0202, 0xFFFF, 0x0404]
+    steps = [send(cw(5, 0, 1, 1), *dws([0x5A5A])), chip(1),
+             send(cw(5, 0, 2, 0), *dws(big)), chip(1),
+             send(cw(5, 1, 3, 1)), chip(2),
+             send(cw(5, 1, 4, 0)), chip(33),
+             send(cw(31, 0, 5, 2), *dws([0x1111, 0x2222])), chip(0),
+             tsw(), chip(1),
+             tsw(), chip(1),                                       # BCR cleared? no: TSW doesn't change it
+             send(cw(5, 0, 6, 4), cw(9, 1, 7, 4)), reply(W(9 << 11, "cmd"), *dws(rtrt), delay=6), chip(1),
+             send(cw(9, 0, 8, 3), cw(5, 1, 9, 3)), chip(4), reply(W(9 << 11, "cmd"), delay=5),
+             send(cw(31, 0, 10, 2), cw(9, 1, 11, 2)), reply(W(9 << 11, "cmd"), *dws([0xCAFE, 0xF00D]), delay=7),
+             chip(0, timeout=30),
+             tsw(), chip(1)]
+    feed = [0x7777] + tx32 + [0xA001, 0xA002, 0xA003]
+
+    def check(r):
+        r.check_clean()
+        assert r.answers() == [
+            [status(5)], [status(5)], [status(5), ("data", 0x7777)],
+            [status(5)] + [("data", v) for v in tx32],
+            [], [status(5, BCR)], [status(5, BCR)],
+            [status(5)],
+            [status(5), ("data", 0xA001), ("data", 0xA002), ("data", 0xA003)],
+            [], [status(5, BCR)]], r.answers()
+        assert r.records == [
+            (command(5, 0, 1, 1), [0x5A5A], 0xA001),
+            (command(5, 0, 2, 0), big, 0xA020),
+            (command(5, 1, 3, 1), [], 0xA001),
+            (command(5, 1, 4, 0), [], 0xA020),
+            (command(31, 0, 5, 2), [0x1111, 0x2222], 0xB002),
+            (command(5, 1, 0, 2), [], 0xA000), (command(5, 1, 0, 2), [], 0xA000),
+            (command(5, 0, 6, 4), rtrt, 0xA004),
+            (command(5, 1, 9, 3), [], 0xA003),
+            (command(31, 0, 10, 2), [0xCAFE, 0xF00D], 0xB002),
+            (command(5, 1, 0, 2), [], 0xA000)], r.records
+    return steps, feed, check
+
+
+def sc_modes():
+    """Mode codes: Transmit Status Word, Transmit Last Command (twice: it doesn't change the last command),
+    Synchronize without and with a data word, Transmit Vector Word (the vector from the host), Reset Remote
+    Terminal, each on subaddress 0 and 31, and broadcast Synchronize (both kinds) and Reset."""
+    steps = [send(cw(5, 0, 1, 2), *dws([1, 2])), chip(1),
+             send(cw(5, 1, 0, 18)), chip(2),                      # TLC: the receive command
+             send(cw(5, 1, 31, 18)), chip(2),                     # again: still that command
+             send(cw(5, 1, 0, 1)), chip(1),                       # Synchronize
+             send(cw(5, 1, 31, 18)), chip(2),                     # TLC: now the Synchronize
+             send(cw(5, 0, 31, 17), *dws([0x1234])), chip(1),     # Synchronize with data
+             send(cw(5, 1, 0, 16)), chip(2),                      # Transmit Vector Word
+             send(cw(5, 1, 31, 8)), chip(1),                      # Reset
+             send(cw(5, 1, 0, 2)), chip(1),
+             send(cw(31, 1, 0, 1)), chip(0),                      # broadcast Synchronize
+             tsw(), chip(1),
+             send(cw(31, 0, 31, 17), *dws([0x4321])), chip(0),    # broadcast Synchronize with data
+             send(cw(5, 1, 0, 18)), chip(2),
+             send(cw(31, 1, 0, 8)), chip(0),                      # broadcast Reset
+             tsw(), chip(1)]
+    feed = [0x0BAD]
+
+    def check(r):
+        r.check_clean()
+        s = status(5)
+        assert r.answers() == [
+            [s], [s, ("data", command(5, 0, 1, 2))], [s, ("data", command(5, 0, 1, 2))],
+            [s], [s, ("data", command(5, 1, 0, 1))], [s], [s, ("data", 0x0BAD)], [s], [s],
+            [], [status(5, BCR)], [], [status(5, BCR), ("data", command(31, 0, 31, 17))], [],
+            [status(5, BCR)]], r.answers()
+        assert [(h, d, x) for h, d, x in r.records] == [
+            (command(5, 0, 1, 2), [1, 2], 0xA002),
+            (command(5, 1, 0, 18), [], 0xA001), (command(5, 1, 31, 18), [], 0xA001),
+            (command(5, 1, 0, 1), [], 0xA000), (command(5, 1, 31, 18), [], 0xA001),
+            (command(5, 0, 31, 17), [0x1234], 0xA001), (command(5, 1, 0, 16), [], 0xA001),
+            (command(5, 1, 31, 8), [], 0xA000), (command(5, 1, 0, 2), [], 0xA000),
+            (command(31, 1, 0, 1), [], 0xB000), (command(5, 1, 0, 2), [], 0xA000),
+            (command(31, 0, 31, 17), [0x4321], 0xB001), (command(5, 1, 0, 18), [], 0xA001),
+            (command(31, 1, 0, 8), [], 0xB000), (command(5, 1, 0, 2), [], 0xA000)], r.records
+    return steps, feed, check
+
+
+def sc_flags():
+    """Each settable status bit from its pin (Service Request, Busy, Subsystem Flag, Terminal Flag), all
+    four together, and Busy on a transmit command: status only, no data."""
+    def pins(*bits):
+        v = 0xF
+        for b in bits:
+            v &= ~(1 << FLAG_PINS[b])
+        return ("aux", v, {})
+    steps = [pins(SRQ), send(cw(5, 0, 1, 1), *dws([7])), chip(1),
+             pins(BUSY), send(cw(5, 0, 1, 1), *dws([7])), chip(1),
+             pins(SSF), send(cw(5, 0, 1, 1), *dws([7])), chip(1),
+             pins(TF), send(cw(5, 0, 1, 1), *dws([7])), chip(1),
+             pins(SRQ, BUSY, SSF, TF), tsw(), chip(1),
+             pins(BUSY), send(cw(5, 1, 2, 3)), chip(1),
+             pins(), send(cw(5, 1, 2, 1)), chip(2)]
+    feed = [0x1357]
+
+    def check(r):
+        r.check_clean()
+        assert r.answers() == [[status(5, SRQ)], [status(5, BUSY)], [status(5, SSF)], [status(5, TF)],
+                               [status(5, SRQ | BUSY | SSF | TF)], [status(5, BUSY)],
+                               [status(5), ("data", 0x1357)]], r.answers()
+        assert r.records[-2:] == [(command(5, 1, 2, 3), [], 0xC000), (command(5, 1, 2, 1), [], 0xA001)]
+    return steps, feed, check
+
+
+def sc_errors():
+    """The error cases picks.md lists. Each bad message gets no status, and the next Transmit Status Word
+    shows Message Error, except where the command itself is invalid (then the RT never saw a message)."""
+    ok = [send(cw(5, 0, 1, 1), *dws([1])), chip(1)]       # clears Message Error
+    me = [tsw(), chip(1)]
+    half_sync = [1, 1, -1, -1, -1, -1]                        # a sync whose first half is 1.0 us
+    flat_sync = [1, 1, 1, 1, 1, 1]
+    steps = (ok + [send(cw(5, 0, 1, 2), W(1), W(2, parity_flip=1)), chip(0)] + me      # parity, data
+             + ok + [send(cw(5, 0, 1, 2), W(1, man=5), W(2)), chip(0)] + me            # Manchester, data
+             + ok + [send(cw(5, 0, 1, 2), W(1), W(2, man=16)), chip(0)] + me           # Manchester, parity bit
+             + ok + [send(cw(5, 0, 1, 2), W(1, bits=15), W(2)), chip(0)] + me          # 15 bits
+             + ok + [send(cw(5, 0, 1, 2), W(1), W(2, bits=17)), chip(0)] + me          # 17 bits, last word
+             + ok + [send(cw(5, 0, 1, 2), W(1), W(2, sync=half_sync)), chip(0)] + me   # bad data sync
+             + ok + [send(cw(5, 0, 1, 2), W(1), W(2, sync=[1, 1, 1, -1, -1, -1])), chip(0)] + me  # cmd sync
+             + ok + [send(cw(5, 0, 1, 3), *dws([1, 2, 3, 4])), chip(0)] + me           # count high
+             + ok + [send(cw(5, 0, 1, 3), *dws([1, 2])), chip(0)] + me                 # count low
+             + ok + [send(cw(5, 0, 1, 3), W(1), W(2, gap=2 * US), W(3)), chip(0)] + me  # 2 us gap
+             + ok + [send(cw(5, 0, 1, 3), W(1), W(2, gap=US // 2), W(3)), chip(0)] + me  # 0.5 us gap
+             + ok + [send(cw(5, 1, 1, 2), W(9)), chip(0)] + me                         # data after transmit
+             + ok + [send(cw(5, 0, 1, 2, parity_flip=1), *dws([1, 2])), chip(0)] + [tsw(), chip(1)]
+             + [send(cw(5, 0, 1, 2, man=3), *dws([1, 2])), chip(0)]
+             + [send(cw(5, 0, 1, 2, bits=15), *dws([1, 2])), chip(0)]
+             + [send(cw(5, 1, 1, 2, bits=17)), chip(0)]
+             + [send(cw(5, 1, 1, 2, sync=half_sync)), chip(0)]
+             + [send(cw(5, 1, 1, 2, sync=flat_sync)), chip(0)]
+             + [send(W(command(5, 1, 1, 2), "data")), chip(0)]                         # a data sync
+             + [tsw(), chip(1)])
+    feed = []
+
+    def check(r):
+        r.check_clean()
+        s, e = [status(5)], [status(5, ME)]
+        want = [s, [], e] * 12 + [s, [], s] + [[]] * 6 + [s]
+        assert r.answers() == want, r.answers()
+        results = [x for _, _, x in r.records]
+        assert results == [0xA001, 0xE101, 0xA000] + [0xA001, 0xE100, 0xA000] + [0xA001, 0xE101, 0xA000] \
+            + [0xA001, 0xE100, 0xA000] + [0xA001, 0xE101, 0xA000] + [0xA001, 0xE101, 0xA000] \
+            + [0xA001, 0xE401, 0xE600, 0xA000] \
+            + [0xA001, 0xE303, 0xA000] + [0xA001, 0xE202, 0xA000] + [0xA001, 0xE201, 0xA000] \
+            + [0xA001, 0xE201, 0xA000] + [0xA001, 0xE600, 0xA000] + [0xA001, 0xA000] + [0xA000], results
+    return steps, feed, check
+
+
+def sc_supersede():
+    """A new command for this RT in the middle of a message is obeyed: straight after a data word, and after
+    an intermessage gap (the BC gave up). Then another RT's command in the middle of ours, and commands to
+    other RTs whose data words hold this RT's commands (a data sync, so they are data)."""
+    steps = [send(cw(5, 0, 1, 4), *dws([1, 2]), cw(5, 1, 2, 1)), chip(2),
+             send(cw(5, 0, 1, 4), *dws([1, 2])), send(cw(5, 0, 3, 1), *dws([0x33]), gap=5), chip(1),
+             send(cw(5, 0, 1, 4), *dws([1]), cw(6, 0, 3, 1), *dws([0x66])), chip(0),
+             tsw(), chip(1),
+             send(cw(6, 0, 1, 3), *dws([command(5, 1, 0, 2), command(5, 1, 1, 1), 0])), chip(0),
+             send(cw(7, 1, 1, 2)), reply(W(7 << 11, "cmd"), *dws([command(5, 1, 0, 2), 0x1234])), chip(0),
+             send(cw(5, 0, 4, 1), *dws([0x44])), chip(1)]
+    feed = [0x2222]
+
+    def check(r):
+        r.check_clean()
+        s = [status(5)]
+        assert r.answers() == [[status(5), ("data", 0x2222)], s, [], [status(5, ME)], [], [], s], r.answers()
+        assert r.records == [(command(5, 0, 1, 4), [1, 2], 0xE402), (command(5, 1, 2, 1), [], 0xA001),
+                             (command(5, 0, 1, 4), [1, 2], 0xE202), (command(5, 0, 3, 1), [0x33], 0xA001),
+                             (command(5, 0, 1, 4), [1], 0xE701), (command(5, 1, 0, 2), [], 0xA000),
+                             (command(5, 0, 4, 1), [0x44], 0xA001)], r.records
+    return steps, feed, check
+
+
+def sc_jitter(n=12, jitter=8, grid=False, seed=3, sizes=(1, 4, 32)):
+    """Receive messages with every zero crossing moved by up to `jitter` cycles (8 cycles = 160 ns, past
+    the 150 ns required), from the previous crossing as 1553B measures it (or from an ideal grid)."""
+    rng = random.Random(seed)
+    steps, want = [], []
+    for k in range(n):
+        size = sizes[k % len(sizes)]
+        data = [rng.getrandbits(16) for _ in range(size)]
+        steps += [send(cw(5, 0, 1, size), *dws(data), jitter=jitter, grid=grid), chip(1)]
+        want.append((command(5, 0, 1, size), data, 0xA000 | size % 32 or 0xA020))
+    return steps, [], want
+
+
+def sc_jitter_check(want):
+    def check(r):
+        r.check_clean()
+        assert r.records == [(c, d, 0xA000 | len(d)) for c, d, _ in want], (r.records, want)
+    return check
+
+
 @cocotb_test()
 async def test_rt_first_frame(dut):
     """BC->RT, RT->BC and another RT's message: the first full frames on RTL."""
@@ -817,7 +1025,18 @@ async def test_rt_first_frame(dut):
     dut._log.info(f"response times {r.responses()} us")
 
 
+MODEL_SCENARIOS = [("basic", sc_basic), ("formats", sc_formats), ("modes", sc_modes), ("flags", sc_flags),
+                   ("errors", sc_errors), ("supersede", sc_supersede)]
+
 if __name__ == "__main__":
-    for name, sc in [("basic", sc_basic)]:
-        r = run_scenario_model(sc)
-        print(name, "ok", r.responses())
+    import traceback
+    only = sys.argv[1:]
+    for name, sc in MODEL_SCENARIOS:
+        if only and name not in only:
+            continue
+        try:
+            r = run_scenario_model(sc)
+            print(name, "ok", sorted(set(r.responses())))
+        except AssertionError as err:
+            print(name, "FAIL", str(err)[:3000])
+            traceback.print_exc(limit=1)
