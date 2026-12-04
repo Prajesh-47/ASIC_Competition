@@ -116,8 +116,7 @@ oth_c:  call    mterm         ; SR (the next command) kept
         jmp     cmd_late
 ; quiet: hunt at once, since a status word's sync can start 2.5 us after the parity's middle, as nextw
 ; decides the bus is quiet; end the record after (or after 14 us of quiet). If RX+ is already high, it rose
-; since nextw saw it low,
-; a few cycles ago, so the first half's 1.26 us is shortened by that much
+; since nextw saw it low, a few cycles ago, so the first half's 1.26 us is shortened by that much
 idle_m: probe   RA
         jmp     lo, idle_h
         ldi     r0, H1 - 14
@@ -127,12 +126,25 @@ idle_m: probe   RA
 idle_h: ldi     r0, 700       ; or nothing within 14 us: the record ends anyway
         call    huntd
 idle_r: cmpi    r0, 3
-        ldi     r0, 0
-        jmp     nz, idle_b
+        jmp     z, idle_c
+        ldi     r0, 0xFFFF    ; 14 us of quiet, or not a sync: end the record in 8 cycles (SR need not be
+                              ; kept, and the record says 0xF000 either way), then
+        mov     sr, r0        ; look again at once: a sync that began in those cycles is taken with its
+        push                  ; first half shortened by them
+        ldi     r0, 0xF000
+        mov     sr, r0
+        push
+        probe   RA
+        jmp     lo, idle
+        ldi     r0, H1 - 12
+        bci     1
+        call    huntq
+        cmpi    r0, 3
+        jmp     z, cmd_late
+        jmp     idle
+idle_c: ldi     r0, 0
         call    mterm
         jmp     cmd_late      ; (hunt found a command or status word: mterm made it late)
-idle_b: call    mterm
-        jmp     idle
 oth_d:  push
         cmpu    sr, 0xFFFF
         jmp     nz, oth1
