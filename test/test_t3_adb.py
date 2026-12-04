@@ -980,20 +980,6 @@ def host_bus(devices, extra=()):
     return AdbBus([*devices, *extra])
 
 
-def chip_timing(bus):
-    """The chip's own drive, from its edges: every low time and every cell (fall to fall inside a frame)."""
-    lows, cells = [], []
-    e = bus.chip_edges
-    for (t0, a), (t1, b) in zip(e, e[1:]):
-        if a and not b:
-            lows.append(us(t1 - t0))
-    falls = [t for t, low in e if low]
-    for f0, f1 in zip(falls, falls[1:]):
-        if f1 - f0 <= 130 * US:
-            cells.append(us(f1 - f0))
-    return lows, cells
-
-
 async def host_basic(bench, bus, kb, mouse):
     """Reset, Talk R0 with and without data, Talk R3, Listen R2 then Talk R2, an 8-byte and a 2-byte
     register 1, Flush, Listen R3 $00 (address change), SendReset."""
@@ -1212,10 +1198,8 @@ async def rtl_host(dut, scenario, devices, extra=()):
 @cocotb_test()
 async def test_adb_host_basic(dut):
     kb, mo = RefDevice(KEYBOARD), RefDevice(MOUSE)
-    _, bus = await rtl_host(dut, host_basic, (kb, mo))
-    lows, cells = chip_timing(bus)
-    dut._log.info(f"ADB host timing seen by the devices: {host_stats((kb, mo))}; resets {kb.resets} us; "
-                  f"chip cells {min(cells):.2f}-{max(cells):.2f} us")
+    await rtl_host(dut, host_basic, (kb, mo))
+    dut._log.info(f"ADB host timing seen by the devices: {host_stats((kb, mo))}; resets {kb.resets} us")
 
 
 @cocotb_test()
