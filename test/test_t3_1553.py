@@ -5,7 +5,8 @@
 # Firmware only: model/firmware/trial3_1553_rt.s (remote terminal) and trial3_1553_bc.s (bus controller).
 #
 # The bus models and checkers below are written from the pass criteria in picks.md and from MIL-STD-1553B as
-# I remember it (the standard itself was not re-read for this trial), never from the firmware:
+# I remember it (the standard itself was not re-read for this trial, so the section numbers given with the
+# constants below are from memory too), never from the firmware:
 #   - 1.000 Mbit/s, Manchester II bi-phase L: a 1 is positive then negative, a 0 negative then positive.
 #   - A word is 20 bit times: a 3 us sync, 16 data bits MSB first, odd parity. Command and status syncs are
 #     1.5 us positive then 1.5 us negative; a data sync is the inverse. The sync is not valid Manchester.
@@ -63,8 +64,12 @@ from splice.model import Splice  # noqa: E402
 
 CYCLE_NS = 20
 US = 50          # cycles a microsecond at 50 MHz
-HALF = 25        # cycles a half bit
-WORD = 40 * HALF  # cycles a word
+HALF = 25        # cycles a half bit: 1.000 Mbit/s (1553B 4.3.3.3), Manchester II (4.3.3.2)
+WORD = 40 * HALF  # cycles a word: 20 bit times (4.3.3.4)
+# Timing limits the checkers apply, in us: response time 4.0-12.0 (4.3.3.9), intermessage gap >= 4.0
+# (4.3.3.8), minimum no-response timeout 14.0 (4.3.3.10), transmitter zero crossings +-25 ns (4.5.1.1.2.3,
+# from memory), receiver zero crossings +-150 ns (4.5.2.1.2.x / 4.5.2.2.2.x, from memory). RT->RT receive
+# timeout (4.4.3.x, from memory) is not checked: the firmware's is 57 us.
 FW = os.path.join(HERE, "..", "model", "firmware")
 
 TX = [(0, 1), (2, 3)]   # (TX+, TX-) per bus
