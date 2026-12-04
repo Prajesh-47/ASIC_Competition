@@ -1,0 +1,80 @@
+name: gl_trials
+# Signoff: the adaptability-trial and stress suites on a gds run's post-route netlist, the way the gl_test job
+# runs the default suite (same PDK install and Icarus 13). They are too slow to run on every push, so this is
+# started by hand with the gds run to take the netlist from:
+#   gh workflow run gl_trials.yaml -f gds_run_id=<id>
+on:
+  workflow_dispatch:
+    inputs:
+      gds_run_id:
+        description: 'Run ID of a gds workflow run whose tt_submission artifact to test'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  gl_trials:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [test_trial, test_trial2, test_stress_pool, test_stress_wild]
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v6
+
+      - name: Download the netlist
+        uses: actions/download-artifact@v8
+        with:
+          name: tt_submission
+          path: tt_submission
+          run-id: ${{ inputs.gds_run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Set up environment variables
+        working-directory: tt_submission
+        run: |
+          cat << __EOF >> $GITHUB_ENV
+          PDK=$(jq -r '.PDK' pdk.json)
+          PDK_ROOT=/home/runner/pdk
+          PDK_VERSION=$(jq -r '.PDK_VERSION' pdk.json)
+          __EOF
+
+      - name: Install the PDK
+        uses: TinyTapeout/ciel-action@v1
+        with:
+          pdk_name: ${{ env.PDK }}
+          pdk_version: ${{ env.PDK_VERSION }}
+          pdk_root: ${{ env.PDK_ROOT }}
+
+      - name: Setup python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+
+      - name: Install Python packages
+        run: pip install -r test/requirements.txt
+
+      - name: Install iverilog 13
+        run: |
+          wget https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y
+          sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+
+      - name: Run ${{ matrix.module }} at gate level
+        run: |
+          cp tt_submission/*.v test/gate_level_netlist.v
+          cd test
+          make clean
+          GATES=yes make COCOTB_TEST_MODULES=${{ matrix.module }}
+          python -m cocotb_tools.check_results results.xml
+
+      - name: Upload results
+        if: success() || failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gl-${{ matrix.module }}
+          path: test/results.xml
