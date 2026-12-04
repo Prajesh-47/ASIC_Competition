@@ -926,9 +926,10 @@ NODE_SETUP = dict(nctx=2, push=0b01, pull=0b0100)
 
 
 async def node_session(bench, cluster, cycles):
+    """Run until the coldstart nodes have finished `cycles` cycles (the cluster counts in the device's own
+    time, which starts at START), draining the node's per-cycle report words."""
     host = Host(bench)
-    end_ns = cluster.a.starts[0] + (cycles + 1) * CYCLE_NS_
-    while bench.now() * CYCLE_NS < end_ns:
+    while cluster.n < cycles:
         await host.exchange()
         await bench.wait(4000)
     return host.got
@@ -959,7 +960,7 @@ def check_node(cl, words, cycles, joined_by=8):
     assert first <= joined_by, f"joined only in cycle {first}"
     assert first >= 3, f"transmitted in cycle {first}, before two double cycles of consistency check"
     n = min(len(cl.a.dut), len(cl.b.dut))
-    assert n >= cycles - 1, n
+    assert n >= cycles, n
     devs = []
     for k in range(first, n):
         for x in (cl.a, cl.b):
