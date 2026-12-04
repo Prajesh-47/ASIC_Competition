@@ -30,8 +30,10 @@ directory. `test/models/` holds the matching simulation models.
 
 - **Design rule for the real engine:** give each macro its own registers placed close to it, and don't
   run a shared bus between the macros. This cut slew violations at the macro pins from 46 to 9 and
-  capacitance violations from 10 to 6 (CI runs 42073457768 and 42076994258). Those 15 remaining
-  violations, mostly `prog_sram/A_ADDR` and `prog_sram/A_DOUT`, are still open.
+  capacitance violations from 10 to 6 (CI runs 42073457768 and 42076994258). On the full v2.1
+  design (mirrored macros, gds 46278459989) one remains: slew at `cap_sram/A_WEN`, slow corner,
+  -0.039 ns, with no capacitance violations. Four attempts to clear it moved setup by 1-2 ns
+  (branches `exp/slew-*`), so it is left for signoff.
 
 ## What was learned from other designs
 

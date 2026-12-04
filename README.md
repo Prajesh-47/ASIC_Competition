@@ -14,7 +14,7 @@ cycle-exact engine can also sit **inline** on a live bus between two chips and a
 | **Observe** | Transparent A↔B pass-through + timestamped edge capture |
 | **Interpose** | Engine switches each line's pass-through mux on an exact cycle: flip, drop or inject bits |
 
-Plain-language overview: [`docs/overview.md`](docs/overview.md) · Architecture spec: [`docs/architecture.md`](docs/architecture.md)
+Plain-language overview: [`docs/overview.md`](docs/overview.md) · Architecture: [`docs/architecture.md`](docs/architecture.md) · Writing firmware: [`docs/programming.md`](docs/programming.md)
 
 ## Status
 
@@ -61,7 +61,8 @@ The programs are in [`model/firmware/`](model/firmware/), and the instruction se
 | `src/` | RTL. Top: `tt_um_prajesh47_splice.v` |
 | `test/` | cocotb tests (RTL and gate level) |
 | `docs/info.md` | Tiny Tapeout datasheet page |
-| `docs/architecture.md` | SPLICE architecture spec |
+| `docs/architecture.md` | SPLICE architecture reference (v2.1) |
+| `docs/programming.md` | One-page firmware guide: syntax, every instruction, idioms, limits |
 | `docs/verification.md` | How the design is checked, what that found, and known gaps |
 | `docs/overview.md` | Plain-language summary of the project and its status |
 | `docs/adaptability.md` | The blind protocol trials: results, gaps found, and what was changed |
