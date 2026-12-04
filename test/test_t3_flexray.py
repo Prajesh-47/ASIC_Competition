@@ -669,8 +669,358 @@ async def test_monitor_asymmetric_delay_like_the_spec_decoder(dut):
     check_spec_superset(rows, "asym")
 
 
+# ------------------------------------------------------------------ the cluster: two coldstart nodes and the schedule
+# The examiner supplies a cluster configuration; this one is defined here and in flexray.md (all within the
+# ranges of CSP v2.1 Rev A Appendix B):
+MT_NS = 1000                 # gdMacrotick: 1 us
+SLOT_MT = 64                 # gdStaticSlot
+AP_MT = 3                    # gdActionPointOffset
+N_STATIC = 4                 # gNumberOfStaticSlots; no dynamic segment, no symbol window
+NIT_MT = 64                  # gdNIT
+CYCLE_MT = N_STATIC * SLOT_MT + NIT_MT   # gMacroPerCycle = 320: a 320 us cycle
+PAYLOAD_WORDS = 2            # gPayloadLengthStatic: 4 bytes
+TSS_BITS = 5                 # gdTSSTransmitter
+OFFSET_OUT_NS = 3000         # pOffsetCorrectionOut (limit), local ns
+RATE_OUT_NS = 600            # pRateCorrectionOut
+FID_A, FID_B, FID_DUT = 1, 2, 3
+DUT_PAYLOAD = [0x12, 0x34, 0x56, 0x78]
+SLOT_NS, AP_NS, CYCLE_NS_ = SLOT_MT * MT_NS, AP_MT * MT_NS, CYCLE_MT * MT_NS
+
+
+def ftm(values):
+    """8.6.1: sort, drop the k largest and k smallest (k from Table 8-1), average the extremes, truncate to zero."""
+    v = sorted(values)
+    k = 0 if len(v) <= 2 else 1 if len(v) <= 7 else 2
+    v = v[k:len(v) - k]
+    s = v[0] + v[-1]
+    return int(s / 2)
+
+
+def static_header(fid, sync, startup):
+    """Header bytes 0-4 of a static frame (cycle 0): byte 4's cycle bits are filled per cycle."""
+    return frame_bytes(fid, 0, [0] * 2 * PAYLOAD_WORDS, sync=sync, startup=startup)[:5]
+
+
+def decoding_correction():
+    """pDecodingCorrection (B.4): from the start of the TSS (the action point) to the secondary TRP, as this
+    bench's spec decoder sees an ideal frame, averaged over sample phases."""
+    data = frame_bytes(1, 0, [0] * 4, sync=1, startup=1)
+    vals = []
+    for ph in PHASES:
+        w = Wave()
+        w.add_bits(10000, frame_bitstream(data, tss=TSS_BITS))
+        (trp, d, st), = SpecDecoder().decode(w, 10000 + 200 * BIT_NS, ph)
+        vals.append(trp - 10000)
+    return sum(vals) / len(vals)
+
+
+DEC_CORR = None
+
+
+class Coldstart:
+    """A coldstart node already in normal operation (CSP 7.2, 8): it sends its sync+startup frame in its slot at
+    the action point, measures the other sync node's frames (8.5), and corrects offset (odd cycles, in the NIT)
+    and rate (per double cycle) with the FTM, its own deviation counting as 0 (8.5.2). Its oscillator is off by
+    `ppm`; times here are global ns."""
+
+    def __init__(self, name, fid, ppm, start_ns, phase, silent=False):
+        self.name, self.fid, self.k, self.phase, self.silent = name, fid, 1 + ppm * 1e-6, phase, silent
+        self.starts = [start_ns]       # global start of each cycle
+        self.lens = []                 # local length of each cycle
+        self.rate = 0.0                # vRateCorrection, local ns per cycle
+        self.offset = 0.0
+        self.dev = {}                  # (cycle, slot) -> deviation (local ns) of a sync frame
+        self.dut = []                  # per cycle: what this node saw in slot 3
+        self.errors = []
+
+    def macro(self, n):
+        """Global ns per local macrotick in cycle n (rate correction spread over the cycle)."""
+        return (CYCLE_NS_ + self.rate) / CYCLE_MT / self.k
+
+    def slot_start(self, n, slot):
+        return self.starts[n] + (slot - 1) * SLOT_MT * self.macro(n)
+
+    def ap(self, n, slot):
+        return self.slot_start(n, slot) + AP_MT * self.macro(n)
+
+    def frame(self, n, cycle0):
+        payload = [self.fid * 16 + (n % 16), 0x5A, (n * 7) & 0xFF, 0xC3]
+        return frame_bytes(self.fid, (cycle0 + n) % 64, payload, sync=1, startup=1)
+
+    def tx_edges(self, n, cycle0):
+        if self.silent:
+            return []
+        w = Wave()
+        w.add_bits(self.ap(n, self.fid), frame_bitstream(self.frame(n, cycle0), tss=TSS_BITS), bit_ns=BIT_NS / self.k)
+        return w.edges
+
+    def end_cycle(self, n, frames, other):
+        """Cycle n's static segment is over: measure, correct, and fix cycle n+1's start. frames: the spec
+        decoder's output over this node's cycle n, with the bus edges for slot checks."""
+        for slot in (other.fid,):
+            hits = [f for f in frames if self.slot_start(n, slot) <= f[0] < self.slot_start(n, slot + 1)]
+            for trp, data, st in hits:
+                d = describe(data)
+                if st == "ok" and d and d["sync"] and d["fid"] == slot:
+                    self.dev[(n, slot)] = (trp - DEC_CORR - self.ap(n, slot)) * self.k
+        # offset (8.6.2): every cycle's values, applied at the end of odd cycles; rate (8.6.3): odd cycles
+        cyc_odd = (n + self.cycle0) % 2 == 1
+        length = CYCLE_NS_ + self.rate
+        if cyc_odd:
+            devs = [0.0] + [self.dev[(n, other.fid)]] if (n, other.fid) in self.dev else [0.0]
+            self.offset = max(-OFFSET_OUT_NS, min(OFFSET_OUT_NS, ftm(devs)))
+            pairs = [0.0]
+            if (n, other.fid) in self.dev and (n - 1, other.fid) in self.dev:
+                pairs.append(self.dev[(n, other.fid)] - self.dev[(n - 1, other.fid)])
+            self.rate = max(-RATE_OUT_NS, min(RATE_OUT_NS, self.rate + ftm(pairs)))
+            length += self.offset
+        self.lens.append(length)
+        self.starts.append(self.starts[n] + length / self.k)
+
+    def check_dut(self, n, frames, bus_edges, cycle0):
+        """The DUT's frame in slot 3: decoded right (header, payload, both CRCs, coding), the right cycle count,
+        and entirely inside the slot: CE start after the slot start, channel idle (FES + 11 bits) before its end.
+        Records the action-point deviation (local ns) like a sync frame's."""
+        s3, s4 = self.slot_start(n, 3), self.slot_start(n, 4)
+        hits = [f for f in frames if s3 - 2 * SLOT_NS < f[0] < s4 + SLOT_NS and describe(f[1]) and
+                describe(f[1])["fid"] == FID_DUT]
+        rec = dict(cycle=(cycle0 + n) % 64, seen=bool(hits))
+        if hits:
+            trp, data, st = hits[0]
+            want = frame_bytes(FID_DUT, (cycle0 + n) % 64, DUT_PAYLOAD)
+            lows = [t for t, lv in bus_edges if lv == 0 and trp - (TSS_BITS + 4) * BIT_NS < t < trp]
+            ce_start = lows[0] if lows else None
+            frame_end = ce_start + (TSS_BITS + 1 + 10 * len(want) + 2) * BIT_NS if ce_start else None
+            rec.update(status=st, right=data == want, dev=(trp - DEC_CORR - self.ap(n, 3)) * self.k,
+                       inside=ce_start is not None and ce_start >= s3 and frame_end + IDLE_DELIMITER * BIT_NS <= s4)
+            if st != "ok" or data != want:
+                self.errors.append((n, "content", st, data, want))
+            if not rec["inside"]:
+                self.errors.append((n, "slot boundary", ce_start, s3, s4))
+        self.dut.append(rec)
+
+
+class Cluster:
+    """Bus = AND of every transmitter's TxD while its TxEN is LOW (idle HIGH). Two coldstart nodes, already
+    synchronized and running, and the DUT on L1 (TxD) / L2 (TxEN, active LOW) with RxD on L0."""
+
+    def __init__(self, ppm_a=120, ppm_b=-90, offset_b_ns=350, start_ns=20000, cycle0=58, dut_on=True, b_silent=False):
+        global DEC_CORR
+        if DEC_CORR is None:
+            DEC_CORR = decoding_correction()
+        self.cycle0 = cycle0
+        self.a = Coldstart("A", FID_A, ppm_a, start_ns, 13)
+        self.b = Coldstart("B", FID_B, ppm_b, start_ns + offset_b_ns, 31, silent=b_silent)
+        for x in (self.a, self.b):
+            x.cycle0 = cycle0
+        self.tx = {"A": [], "B": []}
+        self.n = 0                      # next cycle to process
+        self.dut_edges = []             # the DUT's contribution to the bus, global ns
+        self.dut_level, self.dut_on = 1, dut_on
+        self.ptr = {"A": 0, "B": 0}
+        self.level = {"A": 1, "B": 1}
+        self.dut_tx_windows = []
+        for x in (self.a, self.b):
+            self.tx[x.name] += x.tx_edges(0, cycle0)
+
+    def process_due(self):
+        n = self.n
+        return max(x.slot_start(n, N_STATIC + 1) for x in (self.a, self.b)) + 2 * MT_NS
+
+    def bus_edges(self, lo, hi):
+        """The bus between lo and hi (ns)."""
+        srcs = [[e for e in self.tx["A"] if lo - 1e5 < e[0] < hi], [e for e in self.tx["B"] if lo - 1e5 < e[0] < hi],
+                [e for e in self.dut_edges if lo - 1e5 < e[0] < hi]]
+        times = sorted(set(t for src in srcs for t, _ in src))
+        out, last = [], 1
+        for t in times:
+            lv = 1
+            for src in srcs:
+                cur = 1
+                for te, l in src:
+                    if te > t:
+                        break
+                    cur = l
+                lv &= cur
+            if lv != last:
+                out.append((t, lv))
+                last = lv
+        return out
+
+    def process(self):
+        n = self.n
+        lo = min(x.starts[n] for x in (self.a, self.b)) - 5 * MT_NS
+        hi = self.process_due()
+        edges = self.bus_edges(lo, hi)
+        w = Wave()
+        w.edges = [(lo, 1)] + edges if edges else []
+        for x, other in ((self.a, self.b), (self.b, self.a)):
+            frames = SpecDecoder(tss_max=TSS_BITS).decode(w, hi, x.phase)
+            x.end_cycle(n, frames, other)
+            x.check_dut(n, frames, edges, self.cycle0)
+        self.n += 1
+        for x in (self.a, self.b):
+            self.tx[x.name] += x.tx_edges(self.n, self.cycle0)
+
+    def level_of(self, name, g):
+        edges, k = self.tx[name], self.ptr[name]
+        while k < len(edges) and edges[k][0] <= g:
+            self.level[name] = edges[k][1]
+            k += 1
+        self.ptr[name] = k
+        return self.level[name]
+
+    def step(self, t, out, oe):
+        g = t * CYCLE_NS
+        while g >= self.process_due():
+            self.process()
+        txd = (out >> 1) & 1 if (oe >> 1) & 1 else 1
+        txen = (out >> 2) & 1 if (oe >> 2) & 1 else 1
+        lv = txd if (txen == 0 and self.dut_on) else 1
+        if lv != self.dut_level:
+            self.dut_edges.append((g, lv))
+            self.dut_level = lv
+        if txen == 0:
+            if not self.dut_tx_windows or self.dut_tx_windows[-1][1] is not None:
+                self.dut_tx_windows.append([g, None])
+        elif self.dut_tx_windows and self.dut_tx_windows[-1][1] is None:
+            self.dut_tx_windows[-1][1] = g
+        bus = self.level_of("A", g) & self.level_of("B", g) & lv
+        return 0xFE | bus
+
+    def wake(self, t):
+        g = t * CYCLE_NS
+        nxt = [self.process_due()]
+        for name in ("A", "B"):
+            k = self.ptr[name]
+            while k < len(self.tx[name]) and self.tx[name][k][0] <= g:
+                k += 1
+            if k < len(self.tx[name]):
+                nxt.append(self.tx[name][k][0])
+        return int(-(-min(nxt) // CYCLE_NS))
+
+
+def node_defines(**over):
+    """The cluster configuration as the firmware's .equ values (the examiner's configuration)."""
+    ha, hb, hd = static_header(FID_A, 1, 1), static_header(FID_B, 1, 1), static_header(FID_DUT, 0, 0)
+    d = dict(SLOT=SLOT_MT * MT_NS // CYCLE_NS, TSSBITS=TSS_BITS, ODDMASK=0x0100, PAYB=2 * PAYLOAD_WORDS, COUNTDOWN=3,
+             FID_A=FID_A, HA2=ha[2], HA3=ha[3], HA4H=ha[4] >> 6, FID_B=FID_B, HB_2=hb[2], HB_3=hb[3], HB_4H=hb[4] >> 6,
+             HB0=hd[0], HB1=hd[1], HB2=hd[2], HB3=hd[3], HB4H=hd[4] & 0xC0,
+             PAY0=DUT_PAYLOAD[0], PAY1=DUT_PAYLOAD[1], PAY2=DUT_PAYLOAD[2], PAY3=DUT_PAYLOAD[3])
+    d.update(NODE_TIMING)
+    d.update(over)
+    return d
+
+
+# Timing constants of this firmware on this chip, measured on the golden model (see flexray.md): the TPHASE value
+# at integration (next tick = slot 2's start), the poll countdown of an on-time sync frame, the delay from slot 3's
+# tick to the TSS, and the NIT's TPHASE value for no correction.
+NODE_TIMING = dict(PH_INT=2884, V0=204, TXDLY=57, NITPH=3192)
+
+
+def node_program(**over):
+    return assemble(firmware_text("trial3_flexray_rx.s", "trial3_flexray_node.s"), node_defines(**over))
+
+
+NODE_SETUP = dict(nctx=2, push=0b01, pull=0b0100)
+
+
+async def node_session(bench, cluster, cycles):
+    host = Host(bench)
+    end_ns = cluster.a.starts[0] + (cycles + 1) * CYCLE_NS_
+    while bench.now() * CYCLE_NS < end_ns:
+        await host.exchange()
+        await bench.wait(4000)
+    return host.got
+
+
+def node_report(cluster):
+    rows = []
+    for k in range(min(len(cluster.a.dut), len(cluster.b.dut))):
+        a, b = cluster.a.dut[k], cluster.b.dut[k]
+        rows.append((k, a["cycle"], a.get("seen"), a.get("status"), a.get("right"), a.get("inside"),
+                     round(a.get("dev", 0)), round(b.get("dev", 0)),
+                     round(cluster.a.starts[k] - cluster.b.starts[k])))
+    return rows
+
+
+AP_LIMIT_NS = AP_NS   # the DUT's frame must start within the action-point offset of its slot's start
+
+
+def check_node(cl, words, cycles, joined_by=8):
+    """What the coldstart nodes logged, and the DUT's pins: from the first cycle it transmits, it transmits in
+    every cycle, every frame decodes right (header, payload, both CRCs, coding, cycle count) in both coldstart
+    nodes, inside slot 3, with its action point within AP_LIMIT_NS of theirs; TxEN is never LOW outside slot 3.
+    Returns the deviations seen, for the report."""
+    assert not cl.a.errors and not cl.b.errors, (cl.a.errors[:3], cl.b.errors[:3])
+    seen = [k for k, r in enumerate(cl.a.dut) if r.get("seen")]
+    assert seen, "the DUT never transmitted"
+    first = seen[0]
+    assert first <= joined_by, f"joined only in cycle {first}"
+    assert first >= 3, f"transmitted in cycle {first}, before two double cycles of consistency check"
+    n = min(len(cl.a.dut), len(cl.b.dut))
+    assert n >= cycles - 1, n
+    devs = []
+    for k in range(first, n):
+        for x in (cl.a, cl.b):
+            r = x.dut[k]
+            assert r.get("seen") and r["status"] == "ok" and r["right"] and r["inside"], (x.name, k, r)
+            assert abs(r["dev"]) <= AP_LIMIT_NS, (x.name, k, r["dev"])
+            devs.append(r["dev"])
+    for g0, g1 in cl.dut_tx_windows:
+        g1 = g1 if g1 is not None else g0
+        ok = any(cl.a.slot_start(k, 3) - 2 * MT_NS <= g0 and g1 <= cl.a.slot_start(k, 4) for k in range(len(cl.a.starts) - 1))
+        assert ok, ("TxEN LOW outside slot 3", g0, g1)
+    return first, devs
+
+
+@cocotb_test()
+async def test_node_joins_and_transmits(dut):
+    """A non-coldstart node joins a running two-node cluster (coldstart nodes A +120 ppm and B -90 ppm, 350 ns
+    apart, cycle counter passing 63 -> 0), checks two double cycles of startup frames, then sends its frame in
+    static slot 3 every cycle: decoded right by both coldstart nodes, inside the slot, at their action point."""
+    cl = Cluster()
+
+    async def on(prog, device, scenario, **setup):
+        return await rtl_on(dut, prog, device, scenario, quad=False, **setup)
+    words = await on(node_program(), cl, lambda b: node_session(b, cl, 12), **NODE_SETUP)
+    first, devs = check_node(cl, words, 12)
+    dut._log.info(f"joined: first frame in cycle {first}; action point deviation {min(devs):.0f} to {max(devs):.0f} ns")
+
+
+@cocotb_test()
+async def test_node_offset_correction_fast_cluster(dut):
+    """The cluster runs 1400 ppm fast against the node (A +1500, B +1300 ppm; the spec allows 1500 each way):
+    offset correction alone keeps the frame inside its slot and within the action-point offset."""
+    cl = Cluster(ppm_a=1500, ppm_b=1300, offset_b_ns=0)
+
+    async def on(prog, device, scenario, **setup):
+        return await rtl_on(dut, prog, device, scenario, quad=False, **setup)
+    words = await on(node_program(), cl, lambda b: node_session(b, cl, 12), **NODE_SETUP)
+    first, devs = check_node(cl, words, 12)
+    dut._log.info(f"fast cluster: action point deviation {min(devs):.0f} to {max(devs):.0f} ns")
+
+
+@cocotb_test()
+async def test_node_needs_both_coldstart_nodes(dut):
+    """With coldstart node B silent, the node never finishes integrating and never transmits (CSP 7.2.1.2.2: a
+    non-coldstart node needs startup frames from two nodes)."""
+    cl = Cluster(b_silent=True)
+
+    async def on(prog, device, scenario, **setup):
+        return await rtl_on(dut, prog, device, scenario, quad=False, **setup)
+    await on(node_program(), cl, lambda b: node_session(b, cl, 8), **NODE_SETUP)
+    assert not cl.dut_tx_windows, cl.dut_tx_windows
+
+
+def model_node(cycles, defines=None, **cluster):
+    cl = Cluster(**cluster)
+    words = run_model(node_session(ModelBench(node_program(**(defines or {})), cl, **NODE_SETUP), cl, cycles))
+    return cl, words
+
+
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["basic", "errors", "deviation", "glitch", "asym", "lengths"]
+    which = sys.argv[1:] or ["basic", "errors", "deviation", "glitch", "asym", "node", "lengths"]
     if "basic" in which:
         check_basic(run_monitor([(f, {}, {}) for f in frame_set_basic()], model_on))
         print("basic ok")
@@ -697,6 +1047,26 @@ if __name__ == "__main__":
             for d, r in zip(ds, rows):
                 print(kind, d, "spec all/any", r[0], r[1], "fw", r[2])
             check_spec_superset(rows, "asym")
+    if "node" in which:
+        for name, kw in (("default", {}), ("fast cluster", dict(ppm_a=1500, ppm_b=1300, offset_b_ns=0)),
+                         ("slow cluster", dict(ppm_a=-1500, ppm_b=-1300, offset_b_ns=-500))):
+            cl, words = model_node(16, **kw)
+            first, devs = check_node(cl, words, 16)
+            print(f"node {name}: first frame in cycle {first}, AP deviation {min(devs):.0f} to {max(devs):.0f} ns")
+        cl, words = model_node(16, defines=dict(ODDMASK=0), ppm_a=1500, ppm_b=1300, offset_b_ns=0)
+        try:
+            check_node(cl, words, 16)
+            print("node without offset correction: unexpectedly fine")
+        except AssertionError as e:
+            print("node without offset correction fails, as it should:", str(e)[:120])
+        cl, words = model_node(8, b_silent=True)
+        assert not cl.dut_tx_windows
+        print("node with B silent never transmits")
+    if "long" in which:
+        cl, words = model_node(70, ppm_a=900, ppm_b=700, offset_b_ns=200)
+        first, devs = check_node(cl, words, 70)
+        print(f"node 70 cycles: first {first}, AP deviation {min(devs):.0f} to {max(devs):.0f} ns, frames "
+              f"{sum(1 for r in cl.a.dut if r.get('seen'))}")
     if "lengths" in which:
         model_lengths(range(0, 255, 2))
         print("all 128 payload lengths ok")
