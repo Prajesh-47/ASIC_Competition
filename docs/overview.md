@@ -199,8 +199,13 @@ timer that couldn't be set from a register, contexts that couldn't pass data. **
 that has to measure and cancel its cable's delay), NEC infrared, NMRA DCC (model railway control) and
 ARINC 429 (avionics). **All four work in both directions at full rate, again with no change to the chip.**
 Nothing was blocked. The gaps left are about how long the firmware is, and the top few are the last feature
-round before the freeze. One caution: the list of candidates was mine, so a third trial, with protocols named
-by someone else, will run on the frozen chip.
+round before the freeze. One caution: the list of candidates was mine.
+
+**Trial 3, on the frozen chip.** Five protocols named by a model that never saw the design, sealed until the
+freeze: MIL-STD-1553B, SpaceWire, FlexRay, Apple Desktop Bus, and LTC in place of GPIB (which needs more pins
+than the package has). **Four meet their required tier with no change to the chip. SpaceWire runs as a complete
+link, but at 2.08 Mbit/s against 10**, because its clock is the XOR of two lines and the engine ticks on one.
+Results: [`../lab/trial3/results.md`](../lab/trial3/results.md).
 
 ## What's been shown, and what hasn't
 
@@ -215,7 +220,8 @@ slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 
 - CAN and low-speed USB, both directions, with clock recovery.
 - I2C pass-through, forcing a NACK, and bit flips inside live UART.
 - Up to four protocols at once, and one protocol feeding another through a link.
-- The 13 protocols of the two blind trials.
+- The 13 protocols of the first two blind trials, and four of trial 3's five (SpaceWire works, but at
+  2.08 Mbit/s against 10).
 
 **Not shown:**
 - **Hardware:** anything on a real chip or board.

@@ -196,9 +196,36 @@ terminal first missed the ±150 ns figure; it met it once its clock recovery was
 the source defines deviation. Against an ideal bit grid, a harsher reading, it holds ±100 ns, and the
 reports explain why no small change reaches more.
 
+## Third trial, on the frozen chip
+
+*Opened 2026-11-30 after the `v2.1-freeze` tag; finished 2026-12-05. Full results:
+[`../lab/trial3/results.md`](../lab/trial3/results.md), one report per protocol beside it.*
+
+The picks were written on 2026-11-15 by a model that saw only the competition's public description and the list of
+protocols already done, and were sealed (SHA-256 in `roadmap.md`) until the freeze tag existed. GPIB was replaced by
+the picks' first alternate, LTC, under the picks' own pin rule: GPIB needs two more inputs and one more output than
+the chip has. No change to `src/`, the ISA or the assembler was allowed.
+
+| Protocol | Required tier | RTL tests | Words |
+|---|---|---:|---|
+| MIL-STD-1553B, RT and BC | **Yes**: every format and required mode code, all error cases, response 7.64-7.72 µs over 10,000 messages | 14 | RT 509, BC 368 |
+| SpaceWire | **No, at rate**: the full link works at 2.08 Mbit/s against 10 required | 11 | 511 |
+| FlexRay 2.5 Mbit/s, monitor and non-coldstart node | **Yes**, against bench models of the coldstart nodes | 9 | 350 / 496 |
+| Apple Desktop Bus, host and keyboard plus mouse | **Yes**, including SRQ, collisions and address resolution | 8 | 412 / 254 |
+| SMPTE/EBU LTC reader and generator | **Yes**: 0.1-10x both directions, ±10% jitter | 5 | 412 together |
+
+**What it found.** The one failure is a missing primitive, not a slow program: SpaceWire's clock is the XOR of two
+lines, and the engine can only tick on one, so every bit is decoded in software. A line-coder mode for
+data-strobe, or a tick on either line of a pair, would make it one instruction a bit. The gap that came up most
+is program memory: four of five used most or all of the 512 words, and a host and its devices, or a 1553 RT and
+BC, can't share one image. After that: four registers, and `TCAP`'s 1.31 ms ceiling (ADB's 3 ms reset; LTC
+measures time in firmware instead). Every first frame came within an hour of active work except SpaceWire's.
+
+**Caveats.** Every pick asks for interop with real equipment, which needs silicon. FlexRay's bench follows
+v2.1 of the spec, as v3.0.1 isn't freely available. 1553 overlapped the designer's stress trial, disclosed
+before the picks were opened.
+
 ## Next
 
-The gaps above that need silicon are the last feature round before the chip freezes on 2026-11-29. After the
-freeze a third trial runs with no change allowed, on protocols named by someone who has seen neither the design
-nor the candidate list, and it records how long each protocol took to its first working frame. The plan is in
-[`roadmap.md`](roadmap.md).
+The chip is frozen, so trial 3's gaps are recorded for a later revision, not fixed here: a data-strobe mode or
+two-line tick, more program memory, more registers, and a longer `TCAP`. The plan is in [`roadmap.md`](roadmap.md).

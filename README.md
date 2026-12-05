@@ -19,7 +19,7 @@ Plain-language overview: [`docs/overview.md`](docs/overview.md) · Architecture:
 ## Status
 
 **The whole chip is built, hardened and tested in simulation.** One netlist, with only the program changing,
-runs 23 protocol families:
+runs 28 protocol families, one of them (SpaceWire) below its required rate:
 
 - **Built alongside the chip:** UART, SPI, I2C, JTAG, SWD, PS/2, WS2812, 1-Wire, CAN and low-speed USB.
 - **Blind trial 1** (protocols picked by a different AI model that hadn't seen the design, plus 4 of the
@@ -27,6 +27,11 @@ runs 23 protocol families:
   logic works but its 8 ns symbols are out of reach of a 20 ns clock.
 - **Blind trial 2** (drawn at random from a list of candidates; no change to the chip): BiSS-C with line-delay
   compensation, NEC infrared, NMRA DCC and ARINC 429, each in both directions.
+- **Blind trial 3** (picked by a model that never saw the design, sealed until the chip froze; no change to the
+  chip): MIL-STD-1553B (RT and BC), FlexRay at 2.5 Mbit/s (monitor and node), Apple Desktop Bus (host and two
+  devices) and SMPTE LTC meet their required tier in simulation. SpaceWire works as a complete link at 2.08
+  Mbit/s, short of the 10 required: the chip can't tick on D xor S of two lines. See
+  [`lab/trial3/results.md`](lab/trial3/results.md).
 
 Up to four protocols run at once, one per context, and contexts can feed each other, so the chip can bridge
 one protocol to another by itself. Inline, it passes I2C through an open-drain bridge (formally proven for

@@ -93,6 +93,10 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 
 ## Schedule
 
+**Status, 2026-12-05:** weeks 3 to 5 are done ahead of their dates: trial 3 (`lab/trial3/results.md`), the spec pass
+(`architecture.md`, `programming.md`) and the four demos (`demo/run_demos.py`). Left: the verification and AI-use
+write-ups, signoff (the `gl_trials` workflow runs the trial suites on the post-route netlist), and the final read.
+
 | Week | Dates | Work | Done when |
 |---|---|---|---|
 | 1 | Nov 14-22 | Merge v2 to `main`. Adopt the mirrored macros, the hold margin and the coder's receive side. v2.1 branches for the gaps above | `main` is the chip the docs describe; setup slack at least 1 ns and hold at least 0.15 ns |
