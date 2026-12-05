@@ -30,6 +30,35 @@
 .equ TXD, 1
 .equ TXEN, 2
 
+; Defaults: the cluster configuration test_t3_flexray.py uses (node_defines()), so the file assembles
+; on its own. The bench's -D values override these.
+.equ SLOT, 3200
+.equ TSSBITS, 5
+.equ ODDMASK, 256
+.equ PAYB, 4
+.equ COUNTDOWN, 3
+.equ FID_A, 1
+.equ HA2, 5
+.equ HA3, 173
+.equ HA4H, 2
+.equ FID_B, 2
+.equ HB_2, 5
+.equ HB_3, 42
+.equ HB_4H, 1
+.equ HB0, 32
+.equ HB1, 3
+.equ HB2, 4
+.equ HB3, 159
+.equ HB4H, 192
+.equ PAY0, 18
+.equ PAY1, 52
+.equ PAY2, 86
+.equ PAY3, 120
+.equ PH_INT, 2884
+.equ V0, 204
+.equ TXDLY, 57
+.equ NITPH, 3192
+
 .ctx1 node
 node:
     msb   1
