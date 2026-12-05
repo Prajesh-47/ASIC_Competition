@@ -155,7 +155,7 @@ RTL and model results are both listed; every RTL test also runs on the model wit
 | Header-CRC, frame-CRC, coding (BSS, FES) and length errors each flagged separately, each injected | **Pass**: 14 cases, each with its exact expected flags: header CRC, frame CRC, length long and short, BSS second bit HIGH, BSS first bit LOW, FES first bit HIGH, FES second bit LOW, a BSS error inside the header, TSS cases | `test_monitor_error_injection` |
 | Node joins a cluster of two coldstart nodes with the examiner's configuration | **Pass** with **bench models**, not commercial nodes: joins in cycle 6 (A +120 ppm, B -90 ppm, 350 ns apart, cycle counter through 63 -> 0); never joins with B silent | `test_node_joins_and_transmits`, `test_node_needs_both_coldstart_nodes` |
 | Frame in its static slot within the action-point offset, correct CRC and cycle count, no slot-boundary violation | **Pass** over 12 RTL cycles and 70 model cycles; 10^5 cycles **not testable in simulation** (1.6 x 10^9 engine cycles; RTL runs about 2,000-5,000 cycles a second) | `test_node_joins_and_transmits`, `test_node_offset_correction_fast_cluster`, model `long` |
-| Offset correction required | **Pass**: with the cluster 1400 ppm fast, the frame stays 0.53-1.13 us late of the action point (within the 3 us offset); with the correction switched off (`ODDMASK=0`) the coldstart nodes log slot-boundary violations from cycle 12 | `test_node_offset_correction_fast_cluster`; model `node` |
+| Offset correction required | **Pass**: with the cluster 1400 ppm fast, the frame stays 0.55-1.13 us late of the action point (within the 3 us offset); with the correction switched off (`ODDMASK=0`) the coldstart nodes log slot-boundary violations from cycle 12 | `test_node_offset_correction_fast_cluster`; model `node` |
 | Rate correction (FTM) | Stretch, **not done** | |
 | Commercial nodes log zero syntax or content errors | **Not testable in simulation.** The stand-in: both coldstart models decode every DUT frame with the spec decoder and check coding, header, payload, both CRCs, cycle count and slot boundaries, and log zero errors | node tests |
 | 5 Mbit/s, channel B | Stretch, **not done** (see gaps 1 and 4) | |
@@ -171,11 +171,11 @@ RTL and model results are both listed; every RTL test also runs on the model wit
 | Glitches 10-50 ns, one per bit cell at 25% of cells | 48 of 48 frames (4 seeds) | 12 of 12 (seed 0) |
 | Checker lag, 254-byte frame | link 0 never holds more than 1 word; the status word 192 cycles (3.8 us) after the FES, before the 11-bit idle ends | |
 | Node action point, ideal clocks | -1 to +3 ns from the coldstart nodes' | |
-| Node action point, A +120 / B -90 ppm | -43 to +37 ns | RTL_DEFAULT |
-| Node action point, cluster 1400 ppm fast / slow | +533 to +1130 ns / -1138 to -578 ns | RTL_FAST |
+| Node action point, A +120 / B -90 ppm | -43 to +35 ns | -13 to +35 ns (12 cycles) |
+| Node action point, cluster 1400 ppm fast / slow | +588 to +1130 ns / -1138 to -578 ns | +545 to +1105 ns (fast, 12 cycles) |
 | Clock-sync resolution | the poll loop's 6 cycles = 120 ns per count | |
 | Node action point, 70 cycles, A +900 / B +700 ppm | +312 to +709 ns, 65 frames, no error | |
-| Node joins | first frame in cycle 6 of the run (integration in cycle 0, then two double cycles) | RTL_JOIN |
+| Node joins | first frame in cycle 6 of the run (integration in cycle 0, then two double cycles) | same: cycle 6 |
 | TX bit timing | every edge on the 20-cycle grid from the TSS: no jitter; TxEN and TxD switch on the same edge | |
 
 ## What simulation can't show
@@ -237,4 +237,27 @@ decoded on RTL at 18:24:01Z** (`test_monitor_first_frames`: three frames, every 
 
 ## Results
 
-RTL_RESULTS
+Run on the final code (commit after 5315318, firmware unchanged since 4bd8a3b):
+
+**RTL, `make -B COCOTB_TEST_MODULES=test_t3_flexray`: TESTS=9 PASS=9 FAIL=0.**
+
+| RTL test | Result | Sim time |
+|---|---|---:|
+| `test_monitor_first_frames` | PASS | 1.43 ms |
+| `test_monitor_error_injection` | PASS | 2.11 ms |
+| `test_monitor_payload_lengths` (15 lengths) | PASS | 7.47 ms |
+| `test_monitor_clock_deviation` | PASS | 5.45 ms |
+| `test_monitor_glitches_like_the_spec_decoder` | PASS | 2.27 ms |
+| `test_monitor_asymmetric_delay_like_the_spec_decoder` | PASS | 4.27 ms |
+| `test_node_joins_and_transmits` (12 cycles; AP deviation -13 to +35 ns) | PASS | 5.56 ms |
+| `test_node_offset_correction_fast_cluster` (12 cycles; +545 to +1105 ns) | PASS | 5.56 ms |
+| `test_node_needs_both_coldstart_nodes` | PASS | 4.23 ms |
+
+Wall time is about 25 minutes on an idle machine. The recorded run took longer because the host was shared
+and paused partway through (one test logged 7 hours of wall time for 5.5 ms of sim time); that is load, not the test.
+
+**Golden model, `python test_t3_flexray.py`: every scenario passes** (9.5 minutes): basic, 14 error cases, clock
+deviation, 4 glitch seeds (48/48 frames the spec decodes, the firmware decodes), the asymmetry sweep, the node in a
+default, a 1400 ppm fast and a 1400 ppm slow cluster, the node failing without offset correction (slot-boundary
+violations from cycle 12), the node never transmitting with B silent, and all 128 payload lengths. `python
+test_t3_flexray.py long`: 70 cycles, 65 frames, no error.
