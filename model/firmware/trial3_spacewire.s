@@ -258,6 +258,7 @@ tb0j:
 ; ---- credit error: tell R and send NULLs until it resets the link
 tcred:  sri 0x80, 8
         push
+        sri 0x81, 2
         jmp toff
 
 ; ---- the Gray lines: one step a call is 8 more credit (8.3)
@@ -374,7 +375,7 @@ wwait:  probe PA                ; until R is in ErrorReset
 
 ; ====================================================================== R, context 0
 ; r0 scratch and data parity, r1 N-chars still expected (8.3) plus link 0's events, r2 the 12.8 us timer
-; in characters, r3 what an FCT does (fct_err before Connecting, fct_first in Connecting, then the Gray
+; in characters, r3 what an FCT does (e_seq before Connecting, fct_first in Connecting, then the Gray
 ; step for T), so r3 >= rg00 means Run. TO is nonzero while a received packet is open.
 ; Bits are read on R's tick, which an edge on Din re-phases to mid-bit (CODE sync). acc is 1 xor the
 ; parity of the last character's data or control bits: P xor F must equal it (7.4).
@@ -457,7 +458,7 @@ cw:     probe.t DIN             ; the next character's flag is 1
         mov r0, sr
         and r0, r3              ; and the NULL's first parity bit 0
         jmp nz, sw
-        ldi r3, fct_err         ; gotNULL in ErrorWait: in step with characters; only NULLs now
+        ldi r3, e_seq         ; gotNULL in ErrorWait: in step with characters; only NULLs now
         shr r2, 2               ; what's left of 12.8 us, in characters
         ldi r1, 0
         jmp rctl
@@ -548,13 +549,12 @@ rd8:    in.t DIN
         jmp E1
 
 ; ---- the 12.8 us are up, r0 where to go on
-rtmo:   cmpui r3, fct_err
+rtmo:   cmpui r3, e_seq
         jmp nz, e_tmo           ; Connecting and no FCT
         set PA, 0 side=1        ; ErrorWait over: Ready, Started, and Connecting since gotNULL
         ldi r3, fct_first
         ldi r2, NC
         jmpr r0
-fct_err: jmp e_seq              ; FCT before Connecting
 fct_first:                      ; FCT in Connecting: Run (8.5.2.6). It counts for T too
         set G0, 1               ; 00 -> 01
         ldi r3, rg01

@@ -186,6 +186,7 @@ w("")
 w("""; ---- credit error: tell R and send NULLs until it resets the link
 tcred:  sri 0x80, 8
         push
+        sri 0x81, 2
         jmp toff
 
 ; ---- the Gray lines: one step a call is 8 more credit (8.3)

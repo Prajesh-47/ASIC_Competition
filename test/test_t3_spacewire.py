@@ -60,8 +60,14 @@ class SpwNode:
     output drives the chip's Din/Sin; it watches the chip's Dout/Sout. Times are in clock cycles of the
     bench (20 ns)."""
 
-    def __init__(self, bit=24.0, start=True, autostart=False, buffer=None, name="node", disconnect_ns=850):
+    def __init__(self, bit=24.0, start=True, autostart=False, buffer=None, name="node", disconnect_ns=850,
+                 age=0, read_every=0, fcts=True):
         self.bit, self.name = float(bit), name
+        self.injections = []          # (cycle, [characters]) sent then, ahead of anything else
+        self.unplug_at = []           # (from, to) cycles the cable is out
+        self.read_every = read_every  # the host reads one N-char every this many cycles (0: at once)
+        self.buffered, self.last_read = 0, 0
+        self.fcts = fcts              # False: never grants credit (to test Connecting's timeout)
         self.link_start, self.autostart = start, autostart
         self.buffer = buffer
         self.disc = disconnect_ns / CYCLE_NS
@@ -84,6 +90,7 @@ class SpwNode:
         self.tx_log = []              # (cycle, bit) this node sent
         self.d = self.s = 0
         self.enter("ErrorReset", 0)
+        self.since = -age             # already this far into ErrorReset at cycle 0
 
     # ------------------------------------------------------------------ exchange level (8.5.2)
     def enter(self, state, t, why=None):
@@ -91,6 +98,7 @@ class SpwNode:
         self.states.append((t, state, why))
         if state == "ErrorReset":
             self.tx_reset(t)
+            self.raw_queue = []           # an injection ends with the link
             self.rx_enabled = False
             self.credit = 0           # 8.3
             self.outstanding = 0
@@ -181,8 +189,8 @@ class SpwNode:
         if self.state in ("Connecting", "Run"):
             if self.state == "Run" and self.tc_queue:
                 return [ESC, ("TC", self.tc_queue.pop(0))]
-            room = 10**9 if self.buffer is None else self.buffer - len(self.rx_pending())
-            if self.outstanding <= 48 and room >= self.outstanding + 8:
+            room = 10**9 if self.buffer is None else self.buffer - self.buffered
+            if self.fcts and self.outstanding <= 48 and room >= self.outstanding + 8:
                 self.outstanding += 8
                 return [FCT]
             if self.state == "Run" and self.tx_queue and self.credit > 0:
@@ -191,9 +199,6 @@ class SpwNode:
                 self.tx_open = c not in (EOP, EEP)
                 return [c]
         return [ESC, FCT]
-
-    def rx_pending(self):
-        return []
 
     def tx_step(self, t):
         if self.d_off_at is not None and t >= self.d_off_at:
@@ -293,12 +298,20 @@ class SpwNode:
         if self.outstanding == 0:
             return self.error(t, "credit: N-char")
         self.outstanding -= 1
+        self.buffered += 1
         self.rx.append(ch)
         self.packet_open = ch not in (EOP, EEP)
 
     # ------------------------------------------------------------------ bench interface
     def step(self, t, out, oe):
         self.t = t
+        while self.injections and t >= self.injections[0][0]:
+            self.raw_queue += self.injections.pop(0)[1]
+        self.unplugged = any(a <= t < b for a, b in self.unplug_at)
+        if self.read_every and self.buffered and t - self.last_read >= self.read_every:
+            self.buffered, self.last_read = self.buffered - 1, t
+        elif not self.read_every:
+            self.buffered = 0
         d, s = pad(out, oe, DOUT, 0), pad(out, oe, SOUT, 0)
         if self.unplugged:
             d, s = 1, 1               # LVDS fail-safe (6.?)
@@ -325,7 +338,12 @@ class SpwNode:
         times = [x for x in (self.next_tx if self.tx_on else None, self.deadline(), self.d_off_at) if x is not None]
         if self.rx_enabled and self.first_bit:
             times.append(self.last_edge + int(self.disc) + 1)
-        return min(times) if times else None
+        times += [x for a, b in self.unplug_at for x in (a, b) if x > t]
+        times += [x for x, _ in self.injections[:1]]
+        if self.read_every and self.buffered:
+            times.append(self.last_read + self.read_every)
+        times = [x for x in times if x > t] or [t + 1]
+        return min(times)
 
 
 # ---------------------------------------------------------------------------------------------- chip side
@@ -376,7 +394,9 @@ class ChipHost(Host):
 
     def take(self):
         got, self.got = self.got, []
-        self.events += decode_host(got)
+        words = getattr(self, "carry", []) + got
+        self.carry = [3] if words and words[-1] == 3 else []   # a time-code's word is still to come
+        self.events += decode_host(words[:len(words) - len(self.carry)])
         return got
 
 
@@ -402,8 +422,9 @@ class LinkHost(ChipHost):
     peer has given (the chip reports each FCT it receives, and Run counts as the first), and after a
     link reset it starts again: no credit, new grants, and the rest of a packet cut short is dropped."""
 
-    def __init__(self, bench, packets=(), window=16, timecodes=()):
+    def __init__(self, bench, packets=(), window=16, timecodes=(), regrant=True):
         super().__init__(bench)
+        self.regrant = regrant
         self.packets = [list(p) for p in packets]
         self.window = window
         self.timecodes = list(timecodes)
@@ -462,7 +483,7 @@ class LinkHost(ChipHost):
                     self.cur = None
             elif isinstance(e, int) or e in (EOP, EEP):
                 self.read = getattr(self, "read", 0) + 1
-                if self.read % 8 == 0:
+                if self.read % 8 == 0 and self.regrant:
                     self.granted -= 8
         self.seen = len(self.events)
 
@@ -495,13 +516,264 @@ def run_on_model(node, scenario, bit=24):
     return run_model(scenario(model_bench(node, bit)))
 
 
+# ---------------------------------------------------------------------------------------------- checks
+def nchars(events):
+    return [e for e in events if isinstance(e, int) or e in (EOP, EEP)]
+
+
+def flat(packets, end=EOP):
+    return [c for p in packets for c in list(p) + [end]]
+
+
+def states_of(node, name):
+    return [t for t, s, _ in node.states if s == name]
+
+
+def chip_cells(node, t0=0, t1=None):
+    """Bit cells of the chip's transmitter as the node saw them (cycles), from t0 to t1."""
+    ts = [t for t, _ in node.chip_bits if t >= t0 and (t1 is None or t <= t1)]
+    return [b - a for a, b in zip(ts, ts[1:])]
+
+
+def assert_clean(node, host, allow_resets=()):
+    assert not node.simultaneous, f"D and S changed together at {node.simultaneous[:5]}"
+    assert not node.errors, f"node saw errors {node.errors[:5]}"
+    resets = [r for r in host.resets if r != 0x20]
+    assert all(r in allow_resets for r in resets), f"chip resets {[hex(r) for r in resets]}"
+
+
+def rand_packets(rng, n, lo=1, hi=64):
+    return [[rng.randrange(256) for _ in range(rng.randint(lo, hi))] for _ in range(n)]
+
+
+# ---------------------------------------------------------------------------------------------- scenarios
+# Each returns a check result dict; a scenario runs the same on the golden model and on RTL.
+
+async def sc_link_start(bench, node, bit):
+    host = await run_link(bench, node, 2600)
+    assert_clean(node, host)
+    run = states_of(node, "Run")
+    assert run, f"node never reached Run: {node.states}"
+    assert "run" in host.events, host.events
+    # the chip's transmitter is silent for ErrorReset + ErrorWait from START, then S moves first (7.5)
+    first = node.chip_edges[0]
+    silent_us = first[0] * CYCLE_NS / 1000
+    assert first[1:] == (0, 1), f"first transition {first}"
+    assert 5.82 + 11.64 <= silent_us <= 7.22 + 14.33, silent_us
+    cells = chip_cells(node, node.chip_edges[0][0])
+    return {"silent_us": silent_us, "run_at_us": run[0] * CYCLE_NS / 1000,
+            "cell_min": min(cells), "cell_max": max(cells)}
+
+
+async def sc_packets(bench, node, bit, n=6, hi=64, seed=1, cycles=None):
+    rng = random.Random(seed)
+    to_node, to_chip = rand_packets(rng, n, 1, hi), rand_packets(rng, n, 1, hi)
+    node.tx_queue += flat(to_chip)
+    total = sum(len(p) + 1 for p in to_node + to_chip)
+    want = flat(to_chip)
+
+    def done(h):
+        return len(nchars(h.events)) >= len(want) and len(node.rx) >= len(flat(to_node))
+    host = await run_link(bench, node, cycles or (3000 + total * 12 * bit), packets=to_node, until=done)
+    assert_clean(node, host)
+    assert node.rx == flat(to_node), "chip to node"
+    assert nchars(host.events) == want, "node to chip"
+    cells = chip_cells(node, states_of(node, "Run")[0])
+    return {"chars": total, "cell_min": min(cells), "cell_max": max(cells)}
+
+
+async def sc_timecodes(bench, node, bit):
+    tcs = [5, 63, 0, 0x80 | 17, 0xC0 | 42]
+    for k, t in enumerate(tcs):
+        node.injections.append((2400 + 600 * k, [ESC, ("TC", t)]))
+    host = await run_link(bench, node, 6500, timecodes=[9, 10, 0x40 | 11])
+    assert_clean(node, host)
+    got = [e[1] for e in host.events if isinstance(e, tuple) and e[0] == "TC"]
+    assert got == tcs, got
+    assert [t for _, t in node.rx_tc] == [9, 10, 0x40 | 11], node.rx_tc
+    return {"tc_to_chip": got, "tc_to_node": [t for _, t in node.rx_tc]}
+
+
+async def sc_flow(bench, node, bit):
+    """A node whose host reads slowly: it gives one FCT at a time, and the chip must never send past the
+    credit. The chip's own window is 8 (one FCT at a time) too."""
+    rng = random.Random(7)
+    to_node = rand_packets(rng, 3, 20, 40)
+    host = await run_link(bench, node, 3000 + 110 * 700, packets=to_node, window=8)
+    assert_clean(node, host)
+    assert node.rx == flat(to_node), (len(node.rx), len(flat(to_node)))
+    return {"chars": len(flat(to_node))}
+
+
+async def sc_error(bench, node, bit, inject, reason, when=2400, extra=None, regrant=True, first=5500):
+    """An error at the node's end; the chip must reset with `reason`, and the link come back and carry
+    data (8.9)."""
+    node.injections.append((when, inject)) if inject else None
+    if extra:
+        extra(node)
+    rng = random.Random(3)
+    later = rand_packets(rng, 2, 3, 10)
+
+    async def go():
+        host = LinkHost(bench, [], 16, regrant=regrant)
+        await run_link(bench, node, first, host=host)
+        host.regrant = True
+        host.packets = [list(p) for p in later]  # after the restart
+        return await run_link(bench, node, 4000 + 40 * 12 * bit, host=host)
+    host = await go()
+    resets = [r for r in host.resets if r != 0x20]
+    assert resets and resets[0] == reason, [hex(r) for r in resets]
+    assert not node.simultaneous
+    runs = states_of(node, "Run")
+    assert runs and runs[-1] > when, f"no restart: {node.states}"
+    assert node.rx[-len(flat(later)):] == flat(later), node.rx
+    return {"resets": [hex(r) for r in resets]}
+
+
+async def sc_disconnect(bench, node, bit):
+    """The cable is pulled mid-packet both ways: the chip sees no transition (LVDS fail-safe high on both
+    lines) and must stop transmitting 727 to 1000 ns after the node's last transition, end the packet it
+    was receiving with EEP, spill the one it was sending, and start again when the cable is back."""
+    rng = random.Random(11)
+    long_to_node = [[rng.randrange(256) for _ in range(30)]]
+    long_to_chip = [rng.randrange(256) for _ in range(30)]
+    node.tx_queue += long_to_chip + [EOP]
+    cut = 4300
+    node.unplug_at.append((cut, cut + 1200))
+    host = LinkHost(bench, long_to_node, 16)
+    await run_link(bench, node, cut + 300, host=host)
+    later = rand_packets(rng, 2, 3, 8)
+    host.packets = [list(p) for p in later]
+    await run_link(bench, node, 6000 + 30 * 12 * bit, host=host)
+    last_node_edge = max(t for t, _ in node.tx_log if t < cut)
+    stop = [t for t, d, s in node.chip_edges if t >= cut]
+    # the chip's lines while the cable is out aren't seen by the node (fail-safe): read them from the log
+    chip_stop = bench.stop_seen if hasattr(bench, "stop_seen") else None
+    resets = [r for r in host.resets if r != 0x20]
+    assert resets and resets[0] == 0x21, [hex(r) for r in resets]
+    got = nchars(host.events)
+    k = got.index(EEP)
+    assert got[:k] == long_to_chip[:k] and 0 < k < 30, got[:k + 1]
+    assert node.rx[-len(flat(later)):] == flat(later), node.rx[-20:]
+    assert EOP not in node.rx[:node.rx.index(EEP)] if EEP in node.rx else True
+    return {"eep_after": k, "last_node_edge": last_node_edge}
+
+
+class Watch:
+    """Wraps a device: records the chip's Dout/Sout levels on every call, with the time."""
+
+    def __init__(self, dev):
+        self.dev, self.chip = dev, []
+
+    def step(self, t, out, oe):
+        v = (pad(out, oe, DOUT, 0), pad(out, oe, SOUT, 0))
+        if not self.chip or self.chip[-1][1] != v:
+            self.chip.append((t, v))
+        return self.dev.step(t, out, oe)
+
+    def wake(self, t):
+        return self.dev.wake(t)
+
+    def __getattr__(self, k):
+        return getattr(self.dev, k)
+
+
+def detect_ns(watch, node, cut):
+    """Time from the node's last transition before the cut (as it reaches the chip's pins) to the chip's
+    transmitter going quiet (its last transition, the reset of D after S)."""
+    last_in = max(t for t, _ in node.tx_log if t < cut)
+    after = [t for t, v in watch.chip if t > cut]
+    first_change = min(after) if after else None
+    return (first_change - last_in) * CYCLE_NS if first_change else None
+
+
+async def sc_disconnect_timing(bench, node, bit, gap):
+    """The node stops dead (as if unplugged, lines held) for `gap` cycles; returns the chip's reaction."""
+    host = await run_link(bench, node, 3200)
+    cut = bench.now()
+    node.unplug_at.append((cut, cut + gap))
+    await run_link(bench, node, gap + 400, host=host)
+    return host, cut
+
+
+async def sc_timer(bench, node, bit, kind):
+    host = await run_link(bench, node, 6000)
+    return host
+
+
+SCENARIOS = {}
+
+
+def scenario(name):
+    def reg(f):
+        SCENARIOS[name] = f
+        return f
+    return reg
+
+
+@scenario("link_start")
+def t_link_start(bit):
+    node = SpwNode(bit=bit)
+    return node, lambda b: sc_link_start(b, node, bit)
+
+
+@scenario("packets")
+def t_packets(bit, n=6, hi=64):
+    node = SpwNode(bit=bit)
+    return node, lambda b: sc_packets(b, node, bit, n, hi)
+
+
+@scenario("timecodes")
+def t_tc(bit):
+    node = SpwNode(bit=bit)
+    return node, lambda b: sc_timecodes(b, node, bit)
+
+
+@scenario("flow")
+def t_flow(bit):
+    node = SpwNode(bit=bit, buffer=8, read_every=400)
+    return node, lambda b: sc_flow(b, node, bit)
+
+
+def err_case(inject, reason, **kw):
+    def f(bit):
+        node = SpwNode(bit=bit)
+        node.injections = []
+        return node, lambda b: sc_error(b, node, bit, inject, reason, **kw)
+    return f
+
+
+def _flip(node):
+    node.injections.append((2600, []))
+    orig = node.step
+
+    def step(t, out, oe):
+        if t >= 2600 and not getattr(node, "_flipped", False):
+            node.flip_next_parity, node._flipped = 1, True
+        return orig(t, out, oe)
+    node.step = step
+
+
+SCENARIOS["err_parity"] = err_case(None, 0x22, extra=_flip)
+SCENARIOS["err_escape_esc"] = err_case([ESC, ESC], 0x23)
+SCENARIOS["err_escape_eop"] = err_case([ESC, EOP], 0x23)
+SCENARIOS["err_credit_nchar"] = err_case(list(range(40)), 0x24, regrant=False, first=14000)  # past the grants
+SCENARIOS["err_credit_fct"] = err_case([FCT] * 8, 0x24)
+def _early_fct(node):
+    node.since = -400                 # the node starts 8 us early, so its NULLs reach the chip in ErrorWait
+    node.injections.append((700, [FCT]))  # and then an FCT, before the chip has sent a NULL
+
+
+SCENARIOS["err_sequence_fct"] = err_case(None, 0x25, extra=_early_fct)
+
+
 if __name__ == "__main__":
-    node = SpwNode(bit=24)
-
-    async def scen(bench):
-        return await run_link(bench, node, 40000)
-
-    host = run_on_model(node, scen)
-    print("node states", node.states[:12])
-    print("node errors", node.errors[:10])
-    print("chip events", host.events[:20])
+    names = sys.argv[1:] or list(SCENARIOS)
+    bit = int(os.environ.get("BIT", "24"))
+    for name in names:
+        node, sc = SCENARIOS[name](bit)
+        try:
+            r = run_on_model(node, sc, bit)
+            print(f"PASS {name}: {r}")
+        except AssertionError as e:
+            print(f"FAIL {name}: {e}")
