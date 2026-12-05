@@ -722,17 +722,18 @@ async def sc_disconnect_timing(bench, node, watch, bit, cuts=4):
     host = await run_link(bench, node, 2600)
     out = []
     for k in range(cuts):
-        cut = bench.now() + 7 * k
+        t0 = getattr(bench, "t0", 0)               # RtlBench's device clock starts at setup
+        cut = bench.now() - t0 + 7 * k
         node.unplug_at.append((cut, cut + 600))
         forced = None
         m = getattr(bench, "m", None)
         if m is not None and m.src[SOUT] == 4:     # the link is already down: nothing to measure
             forced = -1
-        while bench.now() < cut + 120:
+        while bench.now() - t0 < cut + 120:
             await bench.wait(1)
             m = getattr(bench, "m", None)
             if m is not None and forced is None and m.src[SOUT] == 4:
-                forced = bench.now()
+                forced = bench.now() - t0
         await settle(bench, node, host, cut, hold=600)
         last_in = max(t for t, _ in watch.inp if t <= cut + 1)
         edges = [t for t, _ in watch.out if last_in <= t <= cut + 120]
@@ -817,7 +818,7 @@ def t_tc(bit, **kw):
 
 
 @scenario("flow")
-def t_flow(bit):
+def t_flow(bit, **kw):
     node = SpwNode(bit=bit, buffer=8, read_every=400)
     return node, lambda b: sc_flow(b, node, bit)
 
@@ -955,3 +956,8 @@ async def test_t3_spw_disconnect_timing(dut):
 async def test_t3_spw_timers(dut):
     await on_rtl(dut, "timer_connecting")
     await on_rtl(dut, "errorwait_null")
+
+
+@cocotb_test()
+async def test_t3_spw_flow_control(dut):
+    await on_rtl(dut, "flow")

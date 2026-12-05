@@ -134,12 +134,27 @@ not checked).
 Picks opened 2026-11-30 15:13:38Z. This pick was not started in the first session (15:13:38-15:42Z on
 11-30, 28 minutes, shared across picks). Work resumed 2026-12-04 18:00Z and was cut off once by a usage
 limit (resumed 23:34Z); the firmware's first working frame (link up, packets both ways) on the golden
-model was 2026-12-05 07:06Z, and on **RTL at 2026-12-05 07:28Z** (`test_t3_spw_link_start` and
-`_packets` passing). Wall-clock time to first RTL frame: 4 days 16 h 14 min from opening. Active work: the
-28 minutes of 11-30 plus about 13 h 28 min of session time after 12-04 18:00Z, less the cut-off, which
-the logs don't bound precisely; most of the time went into fitting the design into 512 words and 8 slots
+model was 2026-12-05 07:06Z, and on **RTL at 2026-12-05 07:29Z** (`test_t3_spw_link_start` and
+`_packets` passing in the first RTL run). Wall-clock time to first RTL frame: 4 days 16 h 15 min from
+opening. Active work: none of the 28 minutes of 11-30 went to this pick; after the 12-04 18:00Z resume, at
+most 13 h 29 min of session time, less the usage-limit cut-off, which the logs don't bound (7 h 55 min of
+it is after 23:34Z); most of the time went into fitting the design into 512 words and 8 slots
 a bit, before any test ran.
 
 ## Runs
 
-RTL_RESULTS
+**RTL (Icarus), `make -B COCOTB_TEST_MODULES=test_t3_spacewire`: TESTS=11 PASS=11 FAIL=0** (25.8 ms of
+simulated time). link_start, packets, timecodes, parity_error, escape_error, credit_error (FCT past 56),
+sequence_error (FCT in ErrorWait), disconnect_eep_spill, disconnect_timing (3 cuts; on RTL the chip's last
+edge came 700, 820, 1280 ns after its last input edge: that includes the data line's reset one bit after
+the strobe's), timers (Connecting timeout, gotNULL in ErrorWait), flow_control.
+
+An earlier full run was 8/11 and then 10/11; the three failures were in the bench, not the firmware: an
+FCT injected before the chip could have seen a NULL (ignored, as the standard says), a cable pull placed on
+the bench's absolute clock instead of the device's, and a fixed wait shorter than a two-try restart.
+
+**Golden model, `../.venv/bin/python test_t3_spacewire.py`: 15 of 15 pass** (the 11 above plus
+err_escape_eop, err_credit_nchar, timer_started, disconnect_timing over 8 phases).
+
+**Rate sweeps (model):** chip and node at the same rate: `BIT` 27 and 24 pass, 21 and 18 and 15 fail.
+Node rate against a 24-cycle chip: -3 % to +4 % pass, -4 % and +5 % fail.
