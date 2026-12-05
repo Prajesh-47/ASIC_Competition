@@ -53,13 +53,21 @@ sP0:     set.t DOUT, 0 side=1         ; ESC: P = 0
         set.t DOUT, 1 side=0
         set.t DOUT, 1 side=1
         set.t DOUT, 0 side=1         ; FCT: P = 0
-        set.t DOUT, 1 side=1
         probe PA                ; Connecting now?
         ldi r2, sP0
         jmp hi, sP0a
         ldi r2, nP0
-sP0a:   set.t DOUT, 0 side=1
-        set.t DOUT, 0 side=0
+sP0a:   set.t DOUT, 1 side=1
+        cmpk sr, NONE           ; fetch a host word
+        jmp nz, sP0b
+        pull
+sP0b:   set.t DOUT, 0 side=1
+        cmpui r2, nP0           ; Connecting and an FCT waiting: send it straight away
+        jmp nz, sP0c
+        cmpk sr, 0x200
+        jmp nz, sP0c
+        ldi r2, fP0
+sP0c:   set.t DOUT, 0 side=0
         jmpr r2
 
 ; ---- NULL in Connecting and Run, deciding the next character. P = parity of the last control bits
@@ -250,9 +258,7 @@ tb0j:
 ; ---- credit error: tell R and send NULLs until it resets the link
 tcred:  sri 0x80, 8
         push
-        ldi r1, 0
-        sri 0x81, 2
-        jmp nP0
+        jmp toff
 
 ; ---- the Gray lines: one step a call is 8 more credit (8.3)
 gchk:   jmpr r3
@@ -260,25 +266,22 @@ g00:    probe G0
         jmp hi, g00s
         ret
 g00s:   ldi r3, g01
-        add r1, 8
-        ret
+        jmp gadd
 g01:    probe G1
         jmp hi, g01s
         ret
 g01s:   ldi r3, g11
-        add r1, 8
-        ret
+        jmp gadd
 g11:    probe G0
         jmp lo, g11s
         ret
 g11s:   ldi r3, g10
-        add r1, 8
-        ret
+        jmp gadd
 g10:    probe G1
         jmp lo, g10s
         ret
 g10s:   ldi r3, g00
-        add r1, 8
+gadd:   add r1, 8
         ret
 
 ; ---- transmitter reset. R or W has forced both lines low, strobe first. A packet part sent is spilled:
@@ -391,8 +394,8 @@ rx:     set PA, 0
         tset BIT                ; a tick a bit; an edge on Din re-phases it
         tsrc DIN, off
         code sync
-        sri 0, 0
-        mov to, sr
+        ldi r0, 1
+        poly r0                 ; CRC with polynomial 1: a running parity
         ldi r0, 0x20            ; power-up: ErrorReset
         jmp rerr
 
@@ -407,10 +410,12 @@ e_seq:  ldi r0, 0x25
         jmp rerr
 e_tmo:  ldi r0, 0x26
         jmp rerr
-e_event: ldi r0, 0x24           ; T: credit past 56
+e_event: ldi r0, 0x24           ; T: credit past 56; or data with no credit outstanding (r1 wrapped)
         cmpk r1, 0xC000
         jmp f, rerr
-        ldi r0, 0x21            ; W: disconnect
+        cmpk r1, 0xFF00
+        jmp nf, rerr
+e_disc: ldi r0, 0x21            ; W: disconnect
 rerr:   mode SOUT, f0           ; ErrorReset: transmitter reset, strobe first
         set PA, 0 side=0
         set G0, 0               ; the Gray count starts again at 00
@@ -437,12 +442,8 @@ sw:     in.t DIN
         cmp low, r1
         jmp z, cw
         djnz r2, sw
-        sri 0, 0                ; 12.8 us over. A disconnect seen meanwhile?
-        pull
-        mov r1, sr
-        cmpui r1, 0
-        jmp nz, e_event
-        ldi r1, 0x17
+        pull                    ; 12.8 us over. A disconnect seen meanwhile?
+        jmp nf, e_disc
         set PA, 1 side=1        ; Ready, and Started at once (link enabled): T sends NULLs
         ldi r2, NW
 ss:     in.t DIN
@@ -501,6 +502,8 @@ rc1:    probe.t DIN
         sri 2, 0                ; EEP
         jmp lo, rnc
         djnz r2, resc           ; ESC: a character of the timer
+        cmpui r3, rg00          ; (Run has no timer: r2 runs on round)
+        jmp nf, resc
         ldi r0, resc
         jmp rtmo
 resc:   probe.t DIN             ; P, acc 1
@@ -512,6 +515,8 @@ resc:   probe.t DIN             ; P, acc 1
         probe.t DIN             ; c1
         jmp hi, e_esc           ; ESC EOP
         djnz r2, E1             ; NULL
+        cmpui r3, rg00
+        jmp nf, E1
         ldi r0, E1
         jmp rtmo
 rescp:  probe.t DIN             ; P = 1 after ESC: F = 0, a time-code
@@ -528,9 +533,7 @@ rnc:    cmpui r3, rg00          ; N-chars only in Run
 rnc1:   push
         mov to, low             ; the packet is closed
         jmp E0
-rdat:   cmpui r1, 1
-        jmp f, e_cred
-        djnz r1, rdat1
+rdat:   djnz r1, rdat1          ; none outstanding: r1 wraps, and the next character's check sees it
 rdat1:  mov to, r3              ; a packet is open
 rd8s:   sri 0, 0                ; 8 bits, LSB first; r0 ends as 1 xor their parity, acc for what follows
         ldi r0, 1
@@ -545,15 +548,11 @@ rd8:    in.t DIN
         jmp E1
 
 ; ---- the 12.8 us are up, r0 where to go on
-rtmo:   cmpui r3, rg00
-        jmp nf, rtmo1           ; Run: no timer
-        cmpui r3, fct_err
+rtmo:   cmpui r3, fct_err
         jmp nz, e_tmo           ; Connecting and no FCT
         set PA, 0 side=1        ; ErrorWait over: Ready, Started, and Connecting since gotNULL
         ldi r3, fct_first
         ldi r2, NC
-        jmpr r0
-rtmo1:  ldi r2, 0xFFFF
         jmpr r0
 fct_err: jmp e_seq              ; FCT before Connecting
 fct_first:                      ; FCT in Connecting: Run (8.5.2.6). It counts for T too

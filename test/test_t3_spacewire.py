@@ -81,6 +81,7 @@ class SpwNode:
         self.chip_edges = []          # (cycle, D, S) every change
         self.simultaneous = []        # cycles where D and S changed together
         self.prev_ds = (0, 0)
+        self.tx_log = []              # (cycle, bit) this node sent
         self.d = self.s = 0
         self.enter("ErrorReset", 0)
 
@@ -206,6 +207,7 @@ class SpwNode:
                 else:
                     self.tx_bits += self.char_bits(c)
         b = self.tx_bits.pop(0)
+        self.tx_log.append((t, b))
         if b == self.d:
             self.s ^= 1
         else:
@@ -370,6 +372,7 @@ class ChipHost(Host):
     def __init__(self, bench):
         super().__init__(bench)
         self.events = []
+        self.free = 8                 # the FIFO is empty at START: the first exchange can fill it
 
     def take(self):
         got, self.got = self.got, []
@@ -393,22 +396,94 @@ def tx_words(chars):
     return out
 
 
-async def run_link(bench, node, cycles, host=None, grants=2, send=(), poll=400):
-    """Grant `grants` FCTs, send `send` (host words), then keep the receive side drained for `cycles`,
-    granting another FCT for every 8 N-chars read."""
-    host = host or ChipHost(bench)
-    words = ["FCT"] * grants + list(send)
-    pending = tx_words(words)
-    got_nchars = 0
+class LinkHost(ChipHost):
+    """The chip's host as the firmware's contract asks: it is the receive buffer (it grants FCTs: up to
+    `window` N-chars outstanding, one more FCT per 8 read), it sends N-chars only up to the credit the
+    peer has given (the chip reports each FCT it receives, and Run counts as the first), and after a
+    link reset it starts again: no credit, new grants, and the rest of a packet cut short is dropped."""
+
+    def __init__(self, bench, packets=(), window=16, timecodes=()):
+        super().__init__(bench)
+        self.packets = [list(p) for p in packets]
+        self.window = window
+        self.timecodes = list(timecodes)
+        self.sent_packets = []        # what went out whole or in part, for checking
+        self.cur = None               # (packet, position)
+        self.peer_credit = 0
+        self.granted = 0              # N-chars this host has room reserved for
+        self.seen = 0
+        self.resets = []
+
+    async def exchange(self, words=()):
+        """XFER sized to what the last one said was waiting, so a quiet link costs short transfers."""
+        words = list(words)
+        n = min(len(words), self.free)
+        slots = max(n, min(8, getattr(self, "level", 8) + 2))
+        level, free, got = await self.bench.xfer(words[:n], slots)
+        self.level = level
+        self.got.extend(got)
+        self.free = max(free - n, 0)
+        return words[n:]
+
+    def plan(self):
+        words = []
+        while self.granted + 8 <= (self.window if self.run else 8):  # one FCT until Run: the start is busy
+            words.append(0x200)
+            self.granted += 8
+        while self.timecodes and self.run:
+            words.append(0x100 | self.timecodes.pop(0))
+        while self.peer_credit > 0 and len(words) < 8 and self.run:
+            if self.cur is None:
+                if not self.packets:
+                    break
+                self.cur = [self.packets.pop(0), 0]
+                self.sent_packets.append([])
+            pkt, k = self.cur
+            if k < len(pkt):
+                words.append(pkt[k])
+                self.sent_packets[-1].append(pkt[k])
+                self.cur[1] += 1
+            else:
+                words.append(0x202)
+                self.sent_packets[-1].append(EOP)
+                self.cur = None
+            self.peer_credit -= 1
+        return words
+
+    def account(self):
+        for e in self.events[self.seen:]:
+            if e in ("run", "fct"):
+                self.peer_credit += 8
+                self.run = True
+            elif isinstance(e, tuple) and e[0] == "reset":
+                self.resets.append(e[1])
+                self.peer_credit, self.granted, self.run = 0, 0, False
+                if self.cur is not None:      # the chip spills what's queued of it; send no more
+                    self.cur = None
+            elif isinstance(e, int) or e in (EOP, EEP):
+                self.read = getattr(self, "read", 0) + 1
+                if self.read % 8 == 0:
+                    self.granted -= 8
+        self.seen = len(self.events)
+
+    run = False
+
+
+async def run_link(bench, node, cycles, host=None, packets=(), window=16, poll=60, timecodes=(),
+                   until=None):
+    host = host or LinkHost(bench, packets, window, timecodes)
+    pending = []
     end = bench.now() + cycles
     while bench.now() < end:
+        if not pending:
+            pending = host.plan()
         pending = await host.exchange(pending)
-        host.take()
-        n = sum(1 for e in host.events if isinstance(e, int) or e in (EOP, EEP))
-        while n - got_nchars >= 8:
-            got_nchars += 8
-            pending.append(0x200)
-        await bench.wait(poll)
+        busy = bool(host.take())
+        host.account()
+        if until and until(host):
+            break
+        if not busy and not pending:  # keep reading back to back while words come
+            await bench.wait(poll)
     return host
 
 
@@ -424,8 +499,7 @@ if __name__ == "__main__":
     node = SpwNode(bit=24)
 
     async def scen(bench):
-        host = await run_link(bench, node, 40000)
-        return host
+        return await run_link(bench, node, 40000)
 
     host = run_on_model(node, scen)
     print("node states", node.states[:12])
