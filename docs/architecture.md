@@ -1,7 +1,7 @@
 # SPLICE — Programmable Bus Interposer ASIC
-**Architecture spec v0.1** · Jane Street Protocol Emulator ASIC Competition · Tiny Tapeout IHP CMOS5L, 8x4 tiles · Deadline Jan 18, 2027
+**Architecture reference, v2.1 (frozen 2026-11-30, tag `v2.1-freeze`)** · Jane Street Protocol Emulator ASIC Competition · Tiny Tapeout IHP CMOS5L, 8x4 tiles
 
-> Working name: SPLICE. Rename freely.
+This page describes the chip as built. A firmware writer's quick reference is [`programming.md`](programming.md).
 
 ---
 
@@ -9,7 +9,7 @@
 
 SPLICE is a protocol emulator that you reprogram in firmware, for protocols its designers never planned for. A small engine with exact, known instruction timing does the work, so UART, SPI, I2C, JTAG, CAN or a protocol nobody has written yet is a program you load over SPI, in either the controller or the target role. That same engine controls the pass-through path of every bus line, which gives SPLICE something an ordinary emulator can't do: **it can sit inline on a live bus between two chips and alter traffic as it passes.** It can flip one chosen bit, force an I2C NACK on the third transaction, or rewrite a byte with no added frame of delay, in both directions at once. Bidirectional I2C goes through an open-drain bridge whose release and freedom from deadlock are formally proven. Every result is repeatable, because each change lands on an exact cycle.
 
-> **Status of these claims (2026-11-14):** all of it runs in RTL and at gate level on the hardened netlist, and the bridge proof exists (`formal/`, for specific rise and holdoff values). None of it has run on silicon. Anything still untrue at submission has to come out of this paragraph.
+> **Status of these claims (2026-12-04):** all of it runs in RTL and at gate level on the hardened netlist, and the bridge proof exists (`formal/`, for specific rise and holdoff values). None of it has run on silicon or on a board.
 >
 > **Why this order:** the organisers say flexibility is the main thing they look at, followed by which protocols are shown, what's unique, and how it was designed and verified. So the pitch proves flexibility first and uses interposing as the differentiator. A keyword scan of 22 public entrants' READMEs found provable timing, on-chip logic analysers and protocol learning already in use, but no inline traffic alteration and no open-drain bridge. It's a README scan, so it can't rule out private work or unstated features.
 
@@ -30,8 +30,8 @@ From their update email: there is no fixed weighting, and **flexibility is the m
                  ▼
         ┌────────────────────┐     ┌──────────────┐
         │  Timing engine     │◄───►│ Program SRAM │  512x16
-        │  (16-bit ISA,      │     └──────────────┘
-        │   cycle-exact)     │     ┌──────────────┐
+        │  (16-bit ISA, 1-4  │     └──────────────┘
+        │  contexts, exact)  │     ┌──────────────┐
         └──┬───────────┬─────┘     │ Capture SRAM │  512x16
            │           │           └──────▲───────┘
            │           │                  │
@@ -104,8 +104,8 @@ Per-pair FSM: `IDLE → A_HOLDS` (A low first: drive B low) / `B_HOLDS` (mirror)
 
 **Must be formally proven:** no deadlock, never drives both sides from each other, release within bounded cycles. Commercial chips (I2C buffers/repeaters) exist only for this problem — solving it cleanly is a headline.
 
-### 4.2 Pass-through latency (estimate — verify in gate-level sim)
-2-FF synchronizer + output register = 3 cycles @ 50 MHz = 60 ns, + ~20 ns pad ≈ **~80 ns**.
+### 4.2 Pass-through latency
+2-FF synchronizer + output register = 3 cycles @ 50 MHz = 60 ns (2 cycles, 40 ns, on a `FAST` line), checked cycle-exact by `test_pass_through_is_identity_with_exact_latency` in RTL and at gate level. Add the pads and Tiny Tapeout's pin mux, about 20 ns by the TT spec and not measured, for **about 80 ns** pin to pin.
 → comfortable for UART ≤ 1 Mbaud, I2C 100/400 kHz, SPI interposed ~2–4 MHz (MISO round-trip is the limit). An optional unsynchronized combinational path for observe-only mode is a stretch item.
 
 ---
@@ -116,7 +116,7 @@ Per-pair FSM: `IDLE → A_HOLDS` (A low first: drive B low) / `B_HOLDS` (mirror)
 
 ### 5.1 Timing rules
 - **One instruction is 1 cycle plus its delay field.** Only explicit wait instructions can stall: `WAIT`, `WAITT`, `PULLW`, and any instruction with the tick qualifier.
-- **Taken jumps cost nothing extra.** The macro's read data is decoded in the same cycle. If this misses timing in RTL, the fallback is a fixed 1-cycle penalty.
+- **Taken jumps cost nothing extra.** The macro's read data is decoded in the same cycle, and this closes timing at 50 MHz (1.68 ns of setup slack at the slow corner).
 - **Pin effects land on the clock edge ending the instruction's first cycle.** Inputs pass a 2-flop synchronizer, so `IN`, `WAIT` and `PROBE` see a pin 2 cycles late. These latencies are fixed and published.
 - **First instruction runs a fixed 1 cycle after `START`.** The macro holds its output during delays.
 - **Missed tick:** if a tick fires while the last one is still pending, the context's `M` flag is set, so a late program is visible and doesn't silently produce a wrong waveform. `M` changes on the following cycle and beats `JMP M` clearing it in the same cycle, so a miss can't be lost. `JMP M` reads and clears it. Until the adaptability trial this set `F`, which also means a full FIFO and a WAIT timeout, so a timer left running made both look true and firmware had to stop it first.
@@ -147,13 +147,13 @@ The qualifier `.t` on an instruction means: wait for the next tick, then execute
 | FIFO | `PULLW`, `PULL`, `PUSH` | `PULLW` stalls until data arrives and loads `BC`. `PULL` doesn't stall, and sets `F` when empty |
 | Setup | `BCI`, `SRI`, `MSB`, `SIDE` | `SIDE` picks the line for side-set: a second line changing on the same edge |
 | **Lanes** | `LANES w` | `OUT`, `IN`, `OUTB` and `INB` move 1, 2, 4 or 8 lines at once: the lane group is the lane-aligned block of lines containing the named one, line base+k being bit k, and `SR` shifts by the width. `BC` counts groups. SD 4-bit, QSPI, eMMC 8-bit and parallel buses. Per context; `LANES 1` is the v1 behaviour |
-| **Line coder** | `CODE` | Per context, at `LANES 1` (v2). Options: `nrzi`; `ones n` (a 0 after n ones: USB 6, HDLC 5) or `equal n` (the complement after n equal bits: CAN 5); `man` (Manchester, IEEE half-bits `!b, b`, or `man thomas` for `b, !b`); `diff` (also drive line ^ 1 with the complement: USB D+/D-, RS-485); `lvl` (NRZI receive's starting level); `sync` (clock recovery: an edge on the `TSRC` line re-phases the period timer to half a period, so ticks land mid-bit). `OUT` and `OUTB` code what they send, and `IN` and `INB` decode and destuff what they read. A stuff bit, or Manchester's first half-bit, repeats the instruction at its next tick without shifting or counting, so `BC`, loops and `CRC` see data bits only. A wrong stuff bit on receive sets `F`. **Proposed in `explore/isa-code-rx`:** Manchester receives too (two samples a bit, one tick per half-bit, `F` when the halves are equal), and `bmc` (Manchester with NRZI set) is biphase-mark both ways: a change at every bit's start and one mid-bit for a 1 (`bmc space`: for a 0), with `F` on receive when a bit's start has no change. With `sync` and the period at a half-bit, ticks land a quarter bit from the edges. S/PDIF, AES3 and DALI. Manchester and biphase don't combine with stuffing. `code off` clears it |
+| **Line coder** | `CODE` | Per context, at `LANES 1` (v2). Options: `nrzi`; `ones n` (a 0 after n ones: USB 6, HDLC 5) or `equal n` (the complement after n equal bits: CAN 5); `man` (Manchester, IEEE half-bits `!b, b`, or `man thomas` for `b, !b`); `diff` (also drive line ^ 1 with the complement: USB D+/D-, RS-485); `lvl` (NRZI receive's starting level); `sync` (clock recovery: an edge on the `TSRC` line re-phases the period timer to half a period, so ticks land mid-bit). `OUT` and `OUTB` code what they send, and `IN` and `INB` decode and destuff what they read. A stuff bit, or Manchester's first half-bit, repeats the instruction at its next tick without shifting or counting, so `BC`, loops and `CRC` see data bits only. A wrong stuff bit on receive sets `F`. **Receive (adopted from `explore/isa-code-rx`):** Manchester receives too (two samples a bit, one tick per half-bit, `F` when the halves are equal), and `bmc` (Manchester with NRZI set) is biphase-mark both ways: a change at every bit's start and one mid-bit for a 1 (`bmc space`: for a 0), with `F` on receive when a bit's start has no change. With `sync` and the period at a half-bit, ticks land a quarter bit from the edges. S/PDIF, AES3 and DALI. Manchester and biphase don't combine with stuffing. `code off` clears it |
 | Tables | `LDP rd, rs`, `JMPR s` | `LDP` reads the program word at the address in `rs` into `rd`, taking 2 of the context's slots: the word is fetched in place of that context's next instruction fetch. `JMPR` jumps to a register or operand. Together: 4B/5B and other code tables, and jump tables for protocol state machines. `.word` puts data in the program |
 | Data | `LDI`, `MOV`, `ADD`, `ADDR`, `SUB`, `XOR`, `AND`, `CMP`, `CMPU`, `CMPUI`, `CMPK`, `CMPI`, `SHR`, `SHL`, `RAND`, `POLY`, `CRC`, `CRCW` | `SUB d, s` subtracts a register operand, sets `Z` on zero and `F` on a borrow (d < s, unsigned). `CMPUI r, k` compares r0-r3 with a 9-bit constant in one word and one slot; `CMPK a, k` compares any operand with a 16-bit constant held in the next program word, taking 2 words and 2 of the context's slots, and the PC steps past the constant. Both set `Z` and `F` as `CMPU` does. The assembler writes either for `cmpu a, k`: `CMPUI` when a is r0-r3 and k < 512, `CMPK` otherwise (v2.1, from trial 2's top gap). `ADDR` adds a register operand, and sets `Z` but not `F`, like `ADD`. `CRC r, msb` or `lsb` is one CRC step on `Rr`, on the bit last shifted by `OUT`, `OUTB`, `IN` or `INB`, with the polynomial `POLY` set: left with a left-aligned polynomial, or right with a reflected one. It sets `Z` but not `F`. With lanes, `CRC r, dir, lane` steps on one lane's bit, and `CRCW r, dir, lane` steps one lane's 4 bits of `SR` (2 at 8 lanes) in one cycle, for per-line CRCs like SD's four CRC-16s. Shifts put the bit shifted out in `F`. `RAND` is one LFSR step, for seeded and repeatable fuzzing. `CMPU a, b` is unsigned: `Z` when equal, `F` when a < b |
 | Control | `JMP`, `DJNZ`, `CALL`, `RET`, `TSTB`, `NOP`, `HALT` | `CALL` is one level. `TSTB` sets `Z` from the next output bit. `JMP` conditions: always, Z, NZ, F, !F, BC=0, BC≠0, M (missed tick; reads and clears). After `PROBE`, `Z` means the line is high, so the assembler takes `jmp hi` and `jmp lo` for `z` and `nz`, and warns on `z` or `nz` straight after a `PROBE` |
 | Chip | `IRQ`, `TRIG`, `CAPON`, `CAPOFF`, `CAPMARK` | |
 
-**Not yet run by any study program:** `IRQ`, `TRIG`, `CAPON`, `CAPOFF`, `CAPMARK`, `CMP`, `DLYR`, `PULL` and `TPHASE`. The golden model must test these first.
+**Coverage:** every one of the 56 instructions runs in the random differential test against the golden model, every pin every cycle (`test/test.py`, `test/coverage.txt`). `TRIG`, `CAPOFF` and `CAPMARK` appear only in directed tests (`test_capture.py`), not yet in an example program.
 
 **Firmware rules found by testing:** set a line's value before `MODE` takes it, or it glitches at startup. Re-arming after a flip needs a frame holdoff, or a data edge reads as a new start bit.
 
@@ -247,7 +247,7 @@ Field names: `line` 0–7 is a bus line and 8–11 is AUX; `side` is enable and 
 - **Accepted:** the organisers' update email says IHP SRAM macros may be used, including more than one, if they fit and pass precheck. CMOS5L has no silicon back yet, so macro behaviour on this process is unproven.
 - Fallback: latch RAM — 128×16 program + 64×16 capture. Architecture must work at either size (address widths parameterised).
 
-### 7.1 Area probe (yosys 0.33, typ corner, synthesis only)
+### 7.1 Area probe (historical: the v1 planning study for 6x4, yosys 0.33, typ corner, synthesis only)
 Budget (written for 6x4): the 6x4 die is 1289.28 × 710.64 µm = 916,214 µm² (`tile_sizes.yaml`). At the template's 60% density that is about 550,000 µm² of placeable cells, or about 23 µm² per cell at the 24K-cell guideline. The design now targets 8x4, 1724.16 × 710.64 µm = 1,225,257 µm², about 735,000 µm² placeable at 60%; the table below keeps its 6x4 percentages. Compare **area**, because memory cells are much larger than average.
 
 | Block | Cells | Mapped µm² | % of die | % of 550K |
@@ -272,7 +272,7 @@ Calibration: the same script on the stub gives 150 cells / 2,221 µm², against 
 - **Flow:** a public 6x4 CMOS5L project hardens three `1P_512x16` macros with gds, precheck and SDF gate-level jobs green. It relies on a custom PDN step and changes to the template's "do not change" settings.
 - **Shuttle:** no macro found on CMOS5L shuttle TTIHP 0.4. Macros are found on SG13G2 shuttles 26a and 26b.
 - **Silicon:** one user report of a `1024x8` test on SG13G2 (TTIHP 0.2). No CMOS5L silicon result found.
-- **Our harden:** both macros pass gds, precheck and gate-level tests with our own power step (CI run 42076994258, stub plus self-test). See `macro/README.md`, including 15 slew and capacitance violations at macro pins still to clear.
+- **Our harden:** both macros pass gds, precheck and gate-level tests with our own power step (CI run 42076994258, stub plus self-test). On the full v2.1 design one slew violation is left, `cap_sram/A_WEN` at the slow corner (−0.039 ns), and no capacitance violations; see `macro/README.md`.
 - **Acceptance:** confirmed by the organisers' update email. An independent walkthrough ([IHP SRAM macro on a CMOS5L tile](https://kdp1965.github.io/ihp-um-janestreet-prism/ihp_sram_macro.html)) reports the same Metal4 obstruction bar and the same absence of real metal under it that `flow/check_macro_columns.py` found.
 
 | Macro | Size (µm) | µm² | % of die | µm²/bit |
@@ -287,7 +287,7 @@ Macro halos and PDN keep-outs are not included. Latch RAM for comparison: about 
 `1P_512x16` `A_DOUT` clock-to-output, worst liberty table entry: 3.93 ns typ, 6.56 ns slow, leaving about 13 ns at the slow corner for decode and next-PC at 50 MHz.
 
 ### 7.3 Decision: two macros, not one unified macro
-A single-port macro cannot serve an instruction fetch and a capture write in the same cycle. Separate macros mean the two never collide: **program `1P_256x16` + capture `1P_512x16` = 73,436 µm² (8.0% of die)**. Keep address widths parameterised so the alternatives stay available.
+A single-port macro cannot serve an instruction fetch and a capture write in the same cycle. Separate macros mean the two never collide. v1 used program `1P_256x16` + capture `1P_512x16` (73,436 µm²); **v2 uses two `1P_512x16` (90,618 µm², 7.4% of the 8x4 die)**. Keep address widths parameterised so the alternatives stay available.
 
 Options considered (memory area only, before halos):
 
@@ -327,21 +327,23 @@ Host software (Python): assembler, loader, CLI (`python3 -m splice_host`: setup,
 
 ---
 
-## 9. Verification plan (a scored axis — make it a headline)
-1. **Golden model:** cycle-exact Python ISA + line-fabric simulator.
-2. **Differential testing:** random constrained programs run on RTL (cocotb/Icarus or Verilator) and model; compare pin traces cycle-by-cycle.
-3. **Protocol tests:** firmware UART/SPI/I2C vs independent cocotb bus models (cocotbext-uart / -spi; I2C model written ourselves if needed).
-4. **Formal (Yosys temporal induction, no `sby`):** ODB no-deadlock and bounded release, and FIFO safety, are proved. Instruction cycle counts and PASS identity have simulation evidence only so far. Results and gaps are in [`verification.md`](verification.md).
-5. **Identity fuzz:** random traffic through PASS must emerge bit-identical, shifted by exactly the specified latency.
-6. **Gate-level sim** from CI netlist; STA at ss corner.
-7. **Coverage report** (ISA opcodes × conditions, fabric modes × transitions) published in the README.
-8. **AI-assisted verification log:** document where AI generated tests/RTL and how each was independently checked — judges asked about this.
+## 9. Verification (summary; the full account is [`verification.md`](verification.md))
+1. **Golden model:** a separately written, cycle-exact Python model of the ISA and line fabric (`model/splice/model.py`).
+2. **Differential testing:** 104 random programs at one to four contexts, model against RTL on every output pin every cycle, with 93 coverage bins that must all be hit.
+3. **Protocol tests:** firmware against device models written from each protocol's own rules, not from the RTL (`test/test_protocols.py`, the trial and stress benches).
+4. **Formal (Yosys temporal induction):** open-drain bridge no-deadlock and bounded release, and FIFO safety, are proved. Instruction cycle counts and pass-through identity have simulation evidence only.
+5. **Identity fuzz:** random traffic through PASS emerges bit-identical at exactly the specified latency.
+6. **Mutation:** 128 single-fault mutants of the RTL; the suite catches all but 2, and both of those now have directed tests.
+7. **Gate level and timing:** the same cocotb tests on the post-route netlist in CI, and a job that fails on any negative setup or hold slack at any corner.
+8. **AI use:** where AI wrote tests or RTL and how each was checked independently is logged in [`ai-log.md`](ai-log.md).
 
-## 10. Demos for the submission
-1. **UART man-in-the-middle:** MCU ↔ sensor; SPLICE rewrites a reading in flight.
-2. **I2C fault injection:** flip an ACK → NACK on the 3rd transaction; show the MCU driver's error path (or its bug).
-3. **Auto-baud sniff:** unknown UART → detected rate + decoded bytes.
-4. **SPI flash read capture** → PulseView decode.
+## 10. Demos
+
+Each runs with `python demo/run_demos.py` (golden model, standard library only) and on RTL with `make COCOTB_TEST_MODULES=test_demos`. Waveforms are in `demo/gallery/`, and every demo checks its own result.
+1. **UART man-in-the-middle** (`uart_mitm.s`): two contexts and a link; every sensor reading from A reaches B as 85 C, with the frame's check byte repaired so B can't tell.
+2. **I2C NACK injection** (`i2c_nack.s`): the controller on A sees ACK, ACK, NACK while the target on B ACKed all three.
+3. **Protocol bridge with no host** (`uart_i2c_bridge.s`): UART receive in one context feeds an I2C controller in another through a link FIFO; a NACK is reported to the host.
+4. **Capture to PulseView** (`spi_flash_capture.s`): an SPI flash read recorded by the capture unit and written to `demo/spi_flash_read.vcd`; SPI decoded from the capture alone matches the pins.
 
 ---
 
@@ -354,11 +356,12 @@ The original ten-week schedule was outrun in its first week. The current plan, w
 - [x] Macro acceptance on the CMOS5L shuttle: confirmed by the organisers
 - [ ] Pad characterisation: none exists yet for CMOS5L, so treat the electrical limits in section 3 as provisional
 - [ ] Program reload: a deselected design powers down and loses its state, so the host must reload after selection
-- [ ] Slew and capacitance violations at macro pins: clear in the real design (`macro/README.md`)
+- [ ] One slew violation at a macro pin, `cap_sram/A_WEN` at the slow corner (−0.039 ns); four fixes tried and dropped, left for signoff (`roadmap.md`)
 - [x] Unified single-port memory conflicts with fixed cycle counts: resolved with two macros (section 7.3)
 - [x] Does 6x4 fit engine + fabric + capture? Yes: every build through exp/integrate-1 closed on 6x4
 - [x] 8x4 approval: confirmed final by the organisers on 2026-11-09; the die is 1724.16 × 710.64 µm (+33.7%)
-- [ ] Exact pass-through latency through TT's pin mux (GL sim + reading TT mux docs)
+- [x] Pass-through latency inside the design: 3 cycles (2 on a `FAST` line), checked in RTL and at gate level
+- [ ] Pass-through latency through TT's pin mux and pads: not measured
 - [ ] ODB holdoff window on real buses: the register is decided (section 4.1), real thresholds are untested
 - [x] USB and CAN receive, clock recovery and several protocols at once: all run on RTL (`test_protocols.py`)
 - [x] One engine with four contexts, instead of a second engine (v2)
