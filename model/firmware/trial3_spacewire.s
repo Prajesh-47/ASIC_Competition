@@ -316,54 +316,52 @@ tkeep:  ldi r2, 0
         jmp sP0                 ; first bit a parity of 0 (7.5), and a NULL before any FCT
 
 ; ====================================================================== W, context 2
-; Armed once R has left ErrorReset and a first edge has come on D or S (8.9.2.1). Then a D edge since the
+; Armed once R has left ErrorReset and a first edge has come (8.9.2.1; here an edge of D). Then a D edge since the
 ; last look sets M (TSRC on D's edges, its tick never taken) and S is looked at directly: a look is 3
 ; slots, 9 cycles, and 4 looks in a row with no change are a disconnect.
 .ctx2 wd
 wd:     tsrc DIN, both
-        lanes 2                 ; IN reads Din and Sin together
 woff:   probe PA
         jmp hi, wfirst
         probe PB
         jmp hi, wfirst
         jmp woff
-wfirst: sri 0, 0
-        in DIN
-        mov r0, sr
-wf:     sri 0, 0
-        in DIN
-        cmp sr, r0
-        jmp z, wf
-        jmp m, warm             ; clear M
+wfirst: probe DIN               ; arm on the first edge of D: it also leaves a tick pending, so
+        jmp hi, wf1             ; every later D edge sets M
+wf0:    probe DIN
+        jmp lo, wf0
+        jmp warm
+wf1:    probe DIN
+        jmp hi, wf1
 warm:   probe SIN
-        jmp hi, wh
-wl:     jmp m, wl               ; S low: a D edge or S rising starts the count again
+        jmp hi, wh1
+wl:     jmp m, wl1              ; S low: a D edge or S rising starts the count again
+wl1:    probe SIN
+        jmp hi, wh1
+        jmp m, wl1
         probe SIN
-        jmp hi, wh
-        jmp m, wl
+        jmp hi, wh1
+        jmp m, wl1
         probe SIN
-        jmp hi, wh
-        jmp m, wl
+        jmp hi, wh1
+        jmp m, wl1
         probe SIN
-        jmp hi, wh
-        jmp m, wl
+        jmp hi, wh1
+        mode SOUT, f0           ; disconnect
+        jmp wdisc1
+wh1:    probe SIN
+        jmp lo, wl1
+        jmp m, wh1
         probe SIN
-        jmp hi, wh
-        jmp wdisc
-wh:     jmp m, wh
+        jmp lo, wl1
+        jmp m, wh1
         probe SIN
-        jmp lo, wl
-        jmp m, wh
+        jmp lo, wl1
+        jmp m, wh1
         probe SIN
-        jmp lo, wl
-        jmp m, wh
-        probe SIN
-        jmp lo, wl
-        jmp m, wh
-        probe SIN
-        jmp lo, wl
+        jmp lo, wl1
 wdisc:  mode SOUT, f0           ; disconnect: stop transmitting, strobe first
-        sri 0xC0, 8
+wdisc1: sri 0xC0, 8
         delay RDLY - 3 cycles
         mode DOUT, f0
         push                    ; tell R
@@ -460,6 +458,7 @@ cw:     probe.t DIN             ; the next character's flag is 1
         jmp nz, sw
         ldi r3, e_seq         ; gotNULL in ErrorWait: in step with characters; only NULLs now
         shr r2, 2               ; what's left of 12.8 us, in characters
+        add r2, 1               ; (at least one)
         ldi r1, 0
         jmp rctl
 cs:     probe.t DIN

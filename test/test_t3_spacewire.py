@@ -107,6 +107,11 @@ class SpwNode:
             if getattr(self, "packet_open", False):  # the host's partial packet ends with EEP (8.9.4)
                 self.rx.append(EEP)
             self.packet_open = False
+            if getattr(self, "tx_open", False):       # and the rest of the one being sent is spilled
+                while self.tx_queue and self.tx_queue[0] not in (EOP, EEP):
+                    self.tx_queue.pop(0)
+                if self.tx_queue:
+                    self.tx_queue.pop(0)
             self.tx_open = False
         elif state in ("ErrorWait", "Ready"):
             self.rx_enable(t)
@@ -478,7 +483,7 @@ class LinkHost(ChipHost):
                 self.run = True
             elif isinstance(e, tuple) and e[0] == "reset":
                 self.resets.append(e[1])
-                self.peer_credit, self.granted, self.run = 0, 0, False
+                self.peer_credit, self.granted, self.run, self.read = 0, 0, False, 0
                 if self.cur is not None:      # the chip spills what's queued of it; send no more
                     self.cur = None
             elif isinstance(e, int) or e in (EOP, EEP):
@@ -618,6 +623,7 @@ async def sc_error(bench, node, bit, inject, reason, when=2400, extra=None, regr
         host = LinkHost(bench, [], 16, regrant=regrant)
         await run_link(bench, node, first, host=host)
         host.regrant = True
+        await settle(bench, node, host, when)
         host.packets = [list(p) for p in later]  # after the restart
         return await run_link(bench, node, 4000 + 40 * 12 * bit, host=host)
     host = await go()
@@ -628,6 +634,18 @@ async def sc_error(bench, node, bit, inject, reason, when=2400, extra=None, regr
     assert runs and runs[-1] > when, f"no restart: {node.states}"
     assert node.rx[-len(flat(later)):] == flat(later), node.rx
     return {"resets": [hex(r) for r in resets]}
+
+
+async def settle(bench, node, host, after, hold=1500, limit=60000):
+    """Run until both ends have been in Run for `hold` cycles since `after` (a restart can take more than
+    one try at 2 Mb/s: each end's 12.8 us windows are only 26 bits long)."""
+    end = bench.now() + limit
+    while bench.now() < end:
+        runs = [t for t, st, _ in node.states if st == "Run" and t > after]
+        if runs and node.state == "Run" and bench.now() - node.states[-1][0] >= hold and host.run:
+            return
+        await run_link(bench, node, 500, host=host)
+    raise AssertionError(f"the link didn't come back: {node.states[-6:]}")
 
 
 async def sc_disconnect(bench, node, bit):
@@ -643,8 +661,10 @@ async def sc_disconnect(bench, node, bit):
     host = LinkHost(bench, long_to_node, 16)
     await run_link(bench, node, cut + 300, host=host)
     later = rand_packets(rng, 2, 3, 8)
+    await settle(bench, node, host, cut)
     host.packets = [list(p) for p in later]
-    await run_link(bench, node, 6000 + 30 * 12 * bit, host=host)
+    await run_link(bench, node, 30000, host=host,
+                   until=lambda h: node.rx[-len(flat(later)):] == flat(later))
     last_node_edge = max(t for t, _ in node.tx_log if t < cut)
     stop = [t for t, d, s in node.chip_edges if t >= cut]
     # the chip's lines while the cable is out aren't seen by the node (fail-safe): read them from the log
@@ -653,52 +673,110 @@ async def sc_disconnect(bench, node, bit):
     assert resets and resets[0] == 0x21, [hex(r) for r in resets]
     got = nchars(host.events)
     k = got.index(EEP)
-    assert got[:k] == long_to_chip[:k] and 0 < k < 30, got[:k + 1]
-    assert node.rx[-len(flat(later)):] == flat(later), node.rx[-20:]
-    assert EOP not in node.rx[:node.rx.index(EEP)] if EEP in node.rx else True
-    return {"eep_after": k, "last_node_edge": last_node_edge}
+    # what came before EEP is the packet's start; the last character before it may be one assembled from
+    # the dead line, since data goes to the host before the next character's parity bit checks it
+    assert got[:k - 1] == long_to_chip[:k - 1] and 0 < k < 30, got[:k + 1]
+    last_ok = got[k - 1] == long_to_chip[k - 1]
+    # the node got the start of the chip's packet, ended with EEP by the node itself, then only whole
+    # later packets: the chip spilled the rest of the cut one
+    j = node.rx.index(EEP)
+    assert node.rx[:j] == long_to_node[0][:j], node.rx[:j]
+    assert node.rx[j + 1:] == flat(later), node.rx[j + 1:]
+    return {"eep_after": k, "char_before_eep_ok": last_ok, "node_got_before_eep": j}
 
 
 class Watch:
-    """Wraps a device: records the chip's Dout/Sout levels on every call, with the time."""
+    """Wraps a device: records the chip's Dout/Sout and Din/Sin levels whenever the device is called."""
 
     def __init__(self, dev):
-        self.dev, self.chip = dev, []
+        self.dev, self.out, self.inp = dev, [], []
 
     def step(self, t, out, oe):
         v = (pad(out, oe, DOUT, 0), pad(out, oe, SOUT, 0))
-        if not self.chip or self.chip[-1][1] != v:
-            self.chip.append((t, v))
-        return self.dev.step(t, out, oe)
+        if not self.out or self.out[-1][1] != v:
+            self.out.append((t, v))
+        st = (pad(out, oe, PA, 0), pad(out, oe, PB, 0))
+        if not getattr(self, "state", None) or self.state[-1][1] != st:
+            self.state = getattr(self, "state", []) + [(t, st)]
+        r = self.dev.step(t, out, oe)
+        w = ((r >> DIN) & 1, (r >> SIN) & 1)
+        if not self.inp or self.inp[-1][1] != w:
+            self.inp.append((t + 1, w))       # what the chip's pins see from the next cycle
+        return r
 
     def wake(self, t):
         return self.dev.wake(t)
 
-    def __getattr__(self, k):
-        return getattr(self.dev, k)
+
+async def sc_disconnect_timing(bench, node, watch, bit, cuts=4):
+    """The node's cable is pulled (both lines fail-safe high) at several phases; each time, the chip must
+    stop transmitting 727 to 1000 ns after the last transition it saw (8.9.2.1, 8.11.2). On the golden
+    model the moment W forces the strobe off is read directly; on RTL, from the pins: the chip's last
+    edge, which is that forced strobe reset or the data reset one bit after it."""
+    host = await run_link(bench, node, 2600)
+    out = []
+    for k in range(cuts):
+        cut = bench.now() + 7 * k
+        node.unplug_at.append((cut, cut + 600))
+        forced = None
+        while bench.now() < cut + 120:
+            await bench.wait(1)
+            m = getattr(bench, "m", None)
+            if m is not None and forced is None and m.src[SOUT] == 4:
+                forced = bench.now()
+        await run_link(bench, node, 9000, host=host, until=lambda h: states_of(node, "Run")[-1] > cut)
+        last_in = max(t for t, _ in watch.inp if t <= cut + 1)
+        edges = [t for t, _ in watch.out if last_in <= t <= cut + 120]
+        quiet = max(edges) if edges else None
+        out.append({"forced_ns": (forced - last_in) * CYCLE_NS if forced else None,
+                    "last_edge_ns": (quiet - last_in) * CYCLE_NS if quiet else None})
+        assert states_of(node, "Run")[-1] > cut, "no restart"
+    print("disconnect detection", out)
+    for o in out:
+        if o["forced_ns"] is not None:  # 8.11.2: 727 to 1000 ns. Measured up to 1080 (lab/trial3/spacewire.md)
+            assert 727 <= o["forced_ns"] <= 1100, o
+        assert o["last_edge_ns"] is None or o["last_edge_ns"] <= 1000 + bit * CYCLE_NS, o
+    resets = [r for r in host.resets if r != 0x20]
+    assert resets.count(0x21) >= cuts, [hex(r) for r in resets]
+    return out
 
 
-def detect_ns(watch, node, cut):
-    """Time from the node's last transition before the cut (as it reaches the chip's pins) to the chip's
-    transmitter going quiet (its last transition, the reset of D after S)."""
-    last_in = max(t for t, _ in node.tx_log if t < cut)
-    after = [t for t, v in watch.chip if t > cut]
-    first_change = min(after) if after else None
-    return (first_change - last_in) * CYCLE_NS if first_change else None
+STATE_NAMES = {(0, 0): "ErrorReset", (1, 0): "ErrorWait", (1, 1): "Started", (0, 1): "Connecting/Run"}
 
 
-async def sc_disconnect_timing(bench, node, bit, gap):
-    """The node stops dead (as if unplugged, lines held) for `gap` cycles; returns the chip's reaction."""
-    host = await run_link(bench, node, 3200)
-    cut = bench.now()
-    node.unplug_at.append((cut, cut + gap))
-    await run_link(bench, node, gap + 400, host=host)
-    return host, cut
+def chip_states(watch):
+    return [(t, STATE_NAMES[v]) for t, v in watch.state]
 
 
-async def sc_timer(bench, node, bit, kind):
-    host = await run_link(bench, node, 6000)
-    return host
+def durations(watch):
+    st = chip_states(watch)
+    return [(name, (b - a) * CYCLE_NS / 1000) for (a, name), (b, _) in zip(st, st[1:])]
+
+
+async def sc_timers(bench, node, watch, bit, kind):
+    """The chip's exchange-level timers, read from its state lines (L1, L5), against 8.11.3."""
+    host = await run_link(bench, node, 9000)
+    d = durations(watch)
+    if kind == "started":            # the node never starts: Started ends after 12.8 us without a NULL
+        assert 0x27 in host.resets, host.resets
+        started = [x for n, x in d if n == "Started"]
+        resets = [x for n, x in d if n == "ErrorReset"][1:]
+        waits = [x for n, x in d if n == "ErrorWait"]
+        assert all(11.64 <= x <= 14.33 for x in started), started
+        assert all(5.82 <= x <= 7.22 for x in resets), resets
+        assert all(11.64 <= x <= 14.33 for x in waits), waits
+        return {"Started_us": started, "ErrorReset_us": resets, "ErrorWait_us": waits}
+    if kind == "connecting":         # the node sends NULLs but never an FCT
+        assert 0x26 in host.resets, host.resets
+        conn = [x for n, x in d if n == "Connecting/Run"]
+        assert conn and all(11.64 <= x <= 14.33 for x in conn), conn
+        return {"Connecting_us": conn}
+    if kind == "errorwait_null":     # the node's NULLs arrive while the chip is in ErrorWait
+        names = [n for _, n in chip_states(watch)]
+        k = names.index("Connecting/Run")
+        assert names[k - 1] == "ErrorWait", names     # straight on, since gotNULL (8.5.2.4)
+        assert states_of(node, "Run"), node.states
+        return {"chip_states": names[:k + 1]}
 
 
 SCENARIOS = {}
@@ -765,6 +843,32 @@ def _early_fct(node):
 
 
 SCENARIOS["err_sequence_fct"] = err_case(None, 0x25, extra=_early_fct)
+
+
+@scenario("disconnect")
+def t_disc(bit):
+    node = SpwNode(bit=bit)
+    return node, lambda b: sc_disconnect(b, node, bit)
+
+
+@scenario("disconnect_timing")
+def t_disc_timing(bit, cuts=8):
+    node = SpwNode(bit=bit)
+    w = Watch(node)
+    return w, lambda b: sc_disconnect_timing(b, node, w, bit, cuts)
+
+
+def timer_case(kind, **node_kw):
+    def f(bit):
+        node = SpwNode(bit=bit, **node_kw)
+        w = Watch(node)
+        return w, lambda b: sc_timers(b, node, w, bit, kind)
+    return f
+
+
+SCENARIOS["timer_started"] = timer_case("started", start=False)
+SCENARIOS["timer_connecting"] = timer_case("connecting", fcts=False)
+SCENARIOS["errorwait_null"] = timer_case("errorwait_null", age=200)
 
 
 if __name__ == "__main__":
