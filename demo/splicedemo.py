@@ -42,9 +42,12 @@ class Result:
         return self.changes[n]
 
 
-def simulate(prog, cycles, devices=(), host=(), nctx=None, routes=(), odrain=0, holdoff=None, until=None):
+def simulate(prog, cycles, devices=(), host=(), nctx=None, routes=(), odrain=0, holdoff=None, until=None,
+             cap_watch=None):
     """Runs prog against the devices. Each device's low(t, levels) returns a mask of the lines it pulls low
-    this cycle, given last cycle's resolved levels. host is the words the host pushes, as soon as there's room."""
+    this cycle, given last cycle's resolved levels. host is the words the host pushes, as soon as there's room.
+    routes are (context, PULL source, PUSH destination), as host registers 20 and 21 set them; cap_watch is
+    the capture unit's 4 watched lines, a nibble each, as registers 6 and 7 set them."""
     m = Splice()
     m.load(prog.words)
     m.nctx = nctx or 1 + max([k for k, pc in enumerate(prog.ctx, 1) if pc] or [0])
@@ -54,6 +57,8 @@ def simulate(prog, cycles, devices=(), host=(), nctx=None, routes=(), odrain=0, 
     m.odrain = odrain
     if holdoff is not None:
         m.holdoff = holdoff
+    if cap_watch is not None:
+        m.cap_watch = cap_watch
     feed = list(host)
     while feed and len(m.h2e) < m.FIFO_DEPTH:
         m.host_push(feed.pop(0))
@@ -146,6 +151,30 @@ class SpiTarget:
                 self.bit, self.byte = 0, self.byte + 1
             self._load()
         self.prev_sck, self.prev_cs = sck, cs
+        return 0 if (cs or self.v) else 1 << self.miso
+
+
+class SpiFlash:
+    """Mode 0 serial flash that answers READ (0x03): the command and a 24-bit address on MOSI, MSB first,
+    sampled on SCK rises, then the bytes from that address on MISO, each bit put out on the SCK fall before
+    the rise that samples it. MISO floats (reads 1) while CS is high or before the data."""
+    def __init__(self, sck, cs, mosi, miso, memory):
+        self.sck, self.cs, self.mosi, self.miso, self.memory = sck, cs, mosi, miso, memory
+        self.ps, self.pcs, self.n, self.shift, self.v, self.cmd, self.addr = 0, 1, 0, 0, 1, None, 0
+
+    def low(self, t, lv):
+        sck, cs = lv[self.sck], lv[self.cs]
+        if self.pcs and not cs:
+            self.n, self.shift, self.v, self.cmd = 0, 0, 1, None
+        elif not cs and sck and not self.ps:
+            self.shift = ((self.shift << 1) | lv[self.mosi]) & 0xFFFFFFFF
+            self.n += 1
+            if self.n == 32:
+                self.cmd, self.addr = self.shift >> 24, self.shift & 0xFFFFFF
+        elif not cs and self.ps and not sck and self.n >= 32 and self.cmd == 0x03:
+            k = self.n - 32
+            self.v = (self.memory.get(self.addr + k // 8, 0xFF) >> (7 - k % 8)) & 1
+        self.ps, self.pcs = sck, cs
         return 0 if (cs or self.v) else 1 << self.miso
 
 
@@ -619,9 +648,9 @@ def diff_spans(a, b, min_len):
 
 class Scenario:
     def __init__(self, key, title, file, cycles, build, defines=None, gallery=True, playground_cycles=None,
-                 inline=False):
+                 inline=False, playground=True):
         self.key, self.title, self.file, self.cycles, self.build = key, title, file, cycles, build
-        self.defines, self.gallery, self.inline = defines or {}, gallery, inline
+        self.defines, self.gallery, self.inline, self.playground = defines or {}, gallery, inline, playground
         self.playground_cycles = playground_cycles or cycles
 
 
@@ -636,9 +665,11 @@ def scenario(key, title, file, cycles, **kw):
 
 
 class Figure:
-    """What a scenario returns: a caption, panels, and checks (name, passed, detail) for the gallery."""
-    def __init__(self, caption, panels, checks=(), notes=()):
+    """What a scenario returns: a caption, panels, and checks (name, passed, detail) for the gallery.
+    files maps a name to text that gallery.py writes into demo/ (the capture demo's VCD)."""
+    def __init__(self, caption, panels, checks=(), notes=(), files=None):
         self.caption, self.panels, self.checks, self.notes = caption, panels, list(checks), list(notes)
+        self.files = dict(files or {})
 
     def svg(self):
         return svgwave.render(self.caption, self.panels)
@@ -933,6 +964,184 @@ def _i2c_nack(prog, cycles):
                                  _check("nack one span", len(spans) == 1, str(spans))])
 
 
+@scenario("uart_mitm", "Inline: rewrite a UART reading", "uart_mitm.s", 70000, inline=True)
+def _uart_mitm(prog, cycles):
+    bit, forged = 434, 0x55
+    readings = [25, 26, 27]  # degrees C, from the sensor on A
+    sent = sensor_frames(readings)
+    r = simulate(prog, cycles, devices=[Wave(0, uart_schedule(sent, bit, 200))], routes=[(0, 0, 1), (1, 1, 0)])
+    a_frames, b_frames = uart_decode(r.line(0), bit), uart_decode(r.line(4), bit)
+    a_got, b_got = sensor_parse([v for _, _, v in a_frames]), sensor_parse([v for _, _, v in b_frames])
+    rows = [Track("A: TX", r.line(0), color="a", note="line 0, the sensor"), Labels("A sent", sensor_labels(a_frames)),
+            Track("B: RX", r.line(4), color="b", note="line 4, to chip B"), Labels("B got", sensor_labels(b_frames))]
+    hls = [Highlight(a, b, "rewritten" if k == 2 else "", rows=(2,))
+           for k, (a, b, _) in enumerate(b_frames[:4]) if k in (2, 3)]
+    hls += [Highlight(a, b, "", rows=(2,)) for k, (a, b, _) in enumerate(b_frames[4:], 4) if k % 4 in (2, 3)]
+    cap = (f"UART man-in-the-middle: uart_mitm.s passes the sensor's frames from A to B, but every reading "
+           f"becomes {forged} C and the check byte is repaired to match")
+    return Figure(cap, [Panel(0, r.cycles, rows, hls)],
+                  [_check("mitm A sent", a_got == [(k + 1, v, True) for k, v in enumerate(readings)], str(a_got)),
+                   _check("mitm B readings forged", [v for _, v, _ in b_got] == [forged] * len(readings), str(b_got)),
+                   _check("mitm B checksums pass", len(b_got) == len(readings) and all(ok for _, _, ok in b_got),
+                          str(b_got)),
+                   _check("mitm sequence kept", [s for s, _, _ in b_got] == [s for s, _, _ in a_got], str(b_got)),
+                   _check("mitm no host", not r.popped, str(r.popped))])
+
+
+def sensor_frames(readings, hdr=0xAA):
+    """The sensor's frames: header, sequence number from 1, reading, and the XOR of those three."""
+    out = []
+    for k, v in enumerate(readings, 1):
+        out += [hdr, k, v, hdr ^ k ^ v]
+    return out
+
+
+def sensor_parse(data, hdr=0xAA):
+    """[(sequence, reading, check byte ok), ...] from a byte stream, frames found by their header."""
+    out, k = [], 0
+    while k + 4 <= len(data):
+        if data[k] != hdr:
+            k += 1
+            continue
+        h, seq, v, chk = data[k:k + 4]
+        out.append((seq, v, chk == h ^ seq ^ v))
+        k += 4
+    return out
+
+
+def sensor_labels(frames, hdr=0xAA):
+    data = [v for _, _, v in frames]
+    labels, pos = [], None
+    for k, (a, b, v) in enumerate(frames):
+        pos = 0 if v == hdr and (pos is None or pos == 3) else (pos + 1 if pos is not None else None)
+        if pos == 0:
+            text = "hdr"
+        elif pos == 1:
+            text = f"seq {v}"
+        elif pos == 2:
+            text = f"{v} C"
+        elif pos == 3:
+            ok = data[k] == data[k - 3] ^ data[k - 2] ^ data[k - 1]
+            text = "chk ok" if ok else "chk BAD"
+        else:
+            text = f"0x{v:02X}"
+        labels.append((a, b, text))
+    return labels
+
+
+@scenario("uart_i2c", "UART to I2C bridge, no host", "uart_i2c_bridge.s", 40000)
+def _uart_i2c(prog, cycles):
+    bit, scl, sda = 434, 4, 5
+    data = list(b"Hi!")
+    tgt = I2cTarget(scl, sda, 0x20)
+    r = simulate(prog, cycles, devices=[Wave(0, uart_schedule(data, bit, 200, gap=1)), tgt],
+                 routes=[(0, 0, 1), (1, 1, 0)], odrain=(1 << scl) | (1 << sda))
+    uart = uart_decode(r.line(0), bit)
+    dec = i2c_decode(r.line(scl), r.line(sda))
+    rows = [Track("UART in", r.line(0), color="b", note="line 0, ctx 0"),
+            Labels("", [(a, b, f"0x{v:02X} '{chr(v)}'") for a, b, v in uart]),
+            Track("SCL", r.line(scl), note="line 4, ctx 1"), Track("SDA", r.line(sda), note="line 5, ctx 1"),
+            Labels("I2C", dec)]
+    writes, cur = [], []
+    for _, _, txt in dec:
+        if txt == "S":
+            cur = []
+        elif txt == "P":
+            writes.append(cur)
+        else:
+            cur.append(txt)
+    want = [["0x40", "A", f"0x{v:02X}", "A"] for v in data]
+    cap = ("UART to I2C with no host: uart_i2c_bridge.s receives at 115200 baud in context 0, and context 1 "
+           "writes each byte to the I2C target at 0x20 (100 kHz), through link 0")
+    t1 = max([b for _, b, _ in dec] or [r.cycles]) + 1500
+    return Figure(cap, [Panel(0, min(t1, r.cycles), rows)],
+                  [_check("bridge uart in", [v for _, _, v in uart] == data, str(uart)),
+                   _check("bridge i2c writes", writes == want, str(writes)),
+                   _check("bridge target got", tgt.got == data, str(tgt.got)),
+                   _check("bridge host untouched", not r.popped, str(r.popped))])
+
+
+def _capture_lib():
+    """host/splice_host/capture.py, the converter the host CLI uses. Imported, not copied."""
+    path = os.path.join(HERE, "..", "host")
+    if os.path.isdir(path) and path not in sys.path:
+        sys.path.insert(0, path)
+    from splice_host import capture
+    return capture
+
+
+def vcd_changes(text):
+    """A small VCD reader, to check the file the converter wrote: {name: [(time, level), ...]}."""
+    names, out, now = {}, {}, 0
+    for line in text.splitlines():
+        parts = line.split()
+        if parts[:1] == ["$var"]:
+            names[parts[3]] = parts[4]
+            out[parts[4]] = []
+        elif line.startswith("#"):
+            now = int(line[1:])
+        elif line[:1] in "01" and line[1:] in names:
+            out[names[line[1:]]].append((now, int(line[0])))
+    return out
+
+
+@scenario("spi_capture", "SPI flash read, captured for PulseView", "spi_flash_capture.s", 5000, playground=False)
+def _spi_capture(prog, cycles):
+    capture = _capture_lib()
+    sck, mosi, cs, miso = 4, 5, 6, 7
+    names = ("SCK", "MOSI", "CS", "MISO")
+    addr, text = 0x000100, b"SPLICE"
+    flash = SpiFlash(sck, cs, mosi, miso, {addr + k: v for k, v in enumerate(b"..." + text + b"...", -3)})
+    command = [0x03, addr >> 16, (addr >> 8) & 0xFF, addr & 0xFF]
+    r = simulate(prog, cycles, devices=[flash], host=[b << 8 for b in command + [0] * len(text)],
+                 cap_watch=sck | mosi << 4 | cs << 8 | miso << 12)
+    m = r.model
+    entries = capture.in_order(m.cap, m.cap_ptr, m.cap_wrapped)
+    edges, _ = capture.decode(entries)
+    vcd = capture.to_vcd(entries, 20, names=names)
+    # The capture's time 0 is CAPON; line it up with the pins by CS's fall, seen through the 2-flop sync
+    cap = [[(t, (s >> i) & 1) for k, (t, s) in enumerate(edges) if k == 0 or ((edges[k - 1][1] >> i) & 1) != ((s >> i) & 1)]
+           for i in range(4)]
+    cs_fall_pin = next((t for t, v in r.line(cs)[1:] if not v), 0)
+    cs_fall_cap = next((t for t, v in cap[2][1:] if not v), 0)
+    offset = cs_fall_pin - cs_fall_cap
+    shifted = [[(t + offset, v) for t, v in ch] for ch in cap]
+    t_end = edges[-1][0] + offset if edges else 0
+    same = all(edges_in(r.line(n), shifted[i][0][0], t_end) == shifted[i][1:]
+               for i, n in enumerate((sck, mosi, cs, miso)))
+    from_vcd = vcd_changes(vcd)
+    vcd_ok = all(from_vcd[name] == [(t * 20, v) for t, v in cap[i]] for i, name in enumerate(names))
+    pins = spi_decode(r.line(sck), r.line(cs), r.line(mosi), r.line(miso))
+    dec = spi_decode(shifted[0], shifted[2], shifted[1], shifted[3])
+    replies = bytes(w & 0xFF for _, w in r.popped)[len(command):]
+
+    def lab(rows, k, what):
+        return [(a, b, f"0x{x[k]:02X}" + (f" '{chr(x[k])}'" if what and 32 <= x[k] < 127 and n >= 4 else ""))
+                for n, (a, b, *x) in enumerate(rows)]
+    t0, t1 = max(0, cs_fall_pin - 300), min(r.cycles, t_end + 100)
+    p1 = Panel(t0, t1, [Track("CS", r.line(cs), note="line 6"), Track("SCK", r.line(sck), note="line 4"),
+                        Track("MOSI", r.line(mosi), note="line 5"), Labels("MOSI", lab(pins, 0, False)),
+                        Track("MISO", r.line(miso), color="b", note="line 7, flash"),
+                        Labels("MISO", lab(pins, 1, True))],
+               title="the pins, as the bus saw them")
+    p2 = Panel(t0, t1, [Track(names[i], shifted[i], color="aux", note=f"capture channel {i}") for i in (2, 0, 1, 3)]
+               + [Labels("MISO", lab(dec, 1, True))],
+               title=f"rebuilt from capture memory: {len(entries)} words, written as spi_flash_read.vcd")
+    capt = ("SPI flash read captured on chip: spi_flash_capture.s reads 6 bytes at 0x000100 with CAPON around it; "
+            "capture.py turns capture memory into a VCD for PulseView")
+    return Figure(capt, [p1, p2],
+                  [_check("capture flash data to host", replies == text, repr(replies)),
+                   _check("capture decodes", [o for _, _, o, _ in dec] == command + [0] * len(text)
+                          and bytes(i for _, _, _, i in dec[len(command):]) == text, str(dec)),
+                   _check("capture matches pins", same and len(entries) > 2, f"{len(entries)} entries"),
+                   _check("capture vcd reads back", vcd_ok, "")],
+                  files={"spi_flash_read.vcd": vcd})
+
+
+def edges_in(changes, t0, t1):
+    return [(t, v) for t, v in changes[1:] if t0 < t <= t1]
+
+
 # --------------------------------------------------------------------------------------------- running
 
 def read_firmware(name):
@@ -1005,5 +1214,7 @@ def playground_assemble(request):
 
 
 def presets():
+    """The playground's presets. The capture demo isn't one: it imports host/splice_host, which the page
+    doesn't load."""
     return [{"key": s.key, "title": s.title, "file": s.file, "cycles": s.playground_cycles, "inline": s.inline}
-            for s in SCENARIOS.values()]
+            for s in SCENARIOS.values() if s.playground]
