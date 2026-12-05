@@ -11,7 +11,9 @@
 ; estimate B), and the interval after a first half must be its second half. B follows the speed: it moves
 ; 1/8 of the way to each whole cell measured (a 0, or a 1's two halves), jumps to an interval more than
 ; 1.5 B (the tape slowed) and to a 1 shorter than B/2 (it sped up). It pushes 0, 1, or 2 for a broken code
-; (a first half followed by a whole cell, or no edge for MAXC samples) to link 0.
+; (a first half followed by a whole cell, a jump, or no edge for MAXC samples) to link 0. (Forgetting B on a
+; short 1 instead relocked a sudden 1x to 10x step one frame sooner, but cost the frame after a lost
+; cell-edge transition, which is the likelier event on tape: not kept.)
 ;
 ; Context 1 (B) finds a sync word in the bits, forward (0011 1111 1111 1101) or backward (1011 ... 1100),
 ; then reads 64 data bits and 16 more that must be a sync word in the same direction. Words go to link 1 as
@@ -30,7 +32,8 @@
 .equ RX, 0
 .equ SLOTS, 24              ; a context's slots between samples
 .equ P, SLOTS * NCTX        ; the sample period, in cycles: 72 with 3 contexts, 96 with 4
-.equ MAXC, 4000             ; samples with no edge: the line has stopped (0.38 s at P = 96)
+.equ MAXC, 8000             ; samples with no edge: the line has stopped (0.77 s at P = 96). Also the
+                            ; longest B, since 8B must fit 16 bits: 0.045x at 24 frame/s with 3 contexts
 .equ ODD_OK, 0
 
 ; ---------------------------------------------------------------- context 0: edges to bits
@@ -90,8 +93,8 @@ zero:   mov     r3, r2
         addr    r3, r2        ; 1.5B
         cmpu    r3, r1
         jmp     nf, zero1     ; c <= 1.5B
-        mov     r2, r1        ; much longer than B: the tape slowed, or an edge was lost. Start again
-        jmp     lost          ; from this cell, and call the bit broken
+        mov     r2, r1        ; much longer than B: the tape slowed, or a dropout. Start again from this
+        jmp     lost          ; cell, and call the bit broken
 zero1:  sri     0
         push
         jmp     avg

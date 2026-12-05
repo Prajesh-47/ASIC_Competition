@@ -354,9 +354,10 @@ def tape_bits(frames, rate):
     return [frame_bits(tc, rate, user=u, cf=cf, bgf=bgf) for tc, u, cf, bgf in frames]
 
 
-def check_reader(got, frames, rate, reverse=False, min_frames=1):
+def check_reader(got, frames, rate, reverse=False, min_frames=1, skip_ok=False):
     """Every frame the reader reported must be one on the tape, in order, with the right direction, and at
-    least min_frames of them. Returns the reported frames."""
+    least min_frames of them. Consecutive, unless skip_ok (damage, or a sudden speed step, may lose frames,
+    but never reorder or invent one). Returns the reported frames."""
     fam = family(rate)
     on_tape = {f[0]: f for f in frames}
     rep = reader_frames(got)
@@ -372,7 +373,7 @@ def check_reader(got, frames, rate, reverse=False, min_frames=1):
     order = [tc for tc, *_ in frames]
     idx = [order.index(tc) for tc in seen]
     step = -1 if reverse else 1
-    assert all(b - a == step for a, b in zip(idx, idx[1:])), seen
+    assert all((b - a == step) or (skip_ok and (b - a) * step > 0) for a, b in zip(idx, idx[1:])), seen
     assert len(seen) >= min_frames, (len(seen), seen)
     return seen
 
@@ -594,7 +595,7 @@ async def test_ltc_reader_jitter_and_damage(dut):
         tape.drop(bisect.bisect_left(tape.pos, 3 * 80 + 30.0))
     frames, edges, end = rtl_tape("25", 5.0, 5, damage=lose)
     got = await rtl_reader(dut, prog, edges, end + 4000)
-    seen = check_reader(got, frames, "25", min_frames=2)
+    seen = check_reader(got, frames, "25", min_frames=2, skip_ok=True)  # the damaged frame leaves a gap
     assert frames[3][0] not in seen and frames[4][0] in seen, seen
     dut._log.info(f"damage: {seen}")
 
@@ -626,7 +627,7 @@ def damaged_case(kind, rate="25", speed=1.0, seed=3):
     edges, end = play(tape, 60.0, [(cycles, speed)], rate)
     prog = reader_image()
     got, _ = model_run(prog, prog.nctx, end + 4000, edges)
-    seen = check_reader(got, frames, rate, min_frames=1) if kind != "cut" else [fields(b, family(rate))["tc"] for b, _ in reader_frames(got)]
+    seen = check_reader(got, frames, rate, min_frames=1, skip_ok=True)
     bad = frames[3][0]
     assert bad not in seen, (kind, seen)
     after = [tc for tc, *_ in frames[4:6]]
@@ -686,9 +687,12 @@ def sweep_cases(kind):
             for rev in (False, True):
                 cases.append(("jitter_rand", (rate, 0.10, rev)))
                 cases.append(("jitter_worst", (rate, 0.10, rev)))
-        for j in (0.12, 0.14, 0.16, 0.18, 0.20):
-            cases.append(("jitter_worst", ("30", j, False)))
-            cases.append(("jitter_rand", ("30", j, False)))
+    if kind == "limits":  # beyond picks.md, to find where the reader stops: reported, not pass/fail
+        for j in (0.11, 0.12, 0.14, 0.16):
+            cases.append(("limit", ("jitter_worst", ("30", j, False))))
+            cases.append(("limit", ("jitter_rand", ("30", j, False))))
+        for rate, speed in (("24", 0.05), ("24", 0.04), ("30", 15.0), ("30", 20.0), ("30", 25.0)):
+            cases.append(("limit", ("speed", (rate, speed, False, 1 if speed < 0.15 else 3))))
     if kind in ("sweep", "damage"):
         for k in ("flip", "drop_edge", "drop_mid", "glitch", "cut", "dropout"):
             cases.append(("damage", (k,)))
@@ -739,6 +743,9 @@ def loop_case(rate, tc, nframes):
 def run_one(case):
     import time
     name, args = case
+    if name == "limit":
+        n, a, ok, r, sec = run_one(args)
+        return f"limit-{n}", a, ok, r, sec
     t0 = time.time()
     try:
         if name == "speed":
@@ -782,5 +789,6 @@ if __name__ == "__main__":
         cases.sort(key=lambda c: c[0] != "speed" or c[1][1] > 0.15)  # the slowest first
         with multiprocessing.Pool(int(os.environ.get("JOBS", "12"))) as pool:
             for name, args, ok, r, sec in pool.imap_unordered(run_one, cases):
-                print(f"{'PASS' if ok else 'FAIL'} {name} {args} {sec:.0f}s {r}", flush=True)
+                verdict = ("LIMIT-OK" if ok else "LIMIT-NO") if name.startswith("limit") else "PASS" if ok else "FAIL"
+                print(f"{verdict} {name} {args} {sec:.0f}s {r}", flush=True)
     print(f"{time.time() - t0:.0f} s")
