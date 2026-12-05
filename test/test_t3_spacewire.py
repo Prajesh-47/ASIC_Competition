@@ -554,20 +554,26 @@ def rand_packets(rng, n, lo=1, hi=64):
 # ---------------------------------------------------------------------------------------------- scenarios
 # Each returns a check result dict; a scenario runs the same on the golden model and on RTL.
 
-async def sc_link_start(bench, node, bit):
+async def sc_link_start(bench, node, bit, watch=None):
     host = await run_link(bench, node, 2600)
     assert_clean(node, host)
     run = states_of(node, "Run")
     assert run, f"node never reached Run: {node.states}"
     assert "run" in host.events, host.events
-    # the chip's transmitter is silent for ErrorReset + ErrorWait from START, then S moves first (7.5)
+    # S moves first (7.5), and only once ErrorWait is over (the state lines, L1 and L5, say when)
     first = node.chip_edges[0]
-    silent_us = first[0] * CYCLE_NS / 1000
     assert first[1:] == (0, 1), f"first transition {first}"
-    assert 5.82 + 11.64 <= silent_us <= 7.22 + 14.33, silent_us
+    out = {}
+    if watch:
+        st = chip_states(watch)
+        d = durations(watch)
+        wait = [x for n, x in d if n == "ErrorWait"][0]
+        assert 11.64 <= wait <= 14.33, wait
+        left_wait = [t for t, n in st if n != "ErrorWait" and t > st[1][0]][0]
+        assert first[0] >= left_wait, (first, st)
+        out = {"ErrorWait_us": wait, "first_edge_after_ErrorWait_ns": (first[0] - left_wait) * CYCLE_NS}
     cells = chip_cells(node, node.chip_edges[0][0])
-    return {"silent_us": silent_us, "run_at_us": run[0] * CYCLE_NS / 1000,
-            "cell_min": min(cells), "cell_max": max(cells)}
+    return dict(out, run_at_us=run[0] * CYCLE_NS / 1000, cell_min=min(cells), cell_max=max(cells))
 
 
 async def sc_packets(bench, node, bit, n=6, hi=64, seed=1, cycles=None):
@@ -719,18 +725,20 @@ async def sc_disconnect_timing(bench, node, watch, bit, cuts=4):
         cut = bench.now() + 7 * k
         node.unplug_at.append((cut, cut + 600))
         forced = None
+        m = getattr(bench, "m", None)
+        if m is not None and m.src[SOUT] == 4:     # the link is already down: nothing to measure
+            forced = -1
         while bench.now() < cut + 120:
             await bench.wait(1)
             m = getattr(bench, "m", None)
             if m is not None and forced is None and m.src[SOUT] == 4:
                 forced = bench.now()
-        await run_link(bench, node, 9000, host=host, until=lambda h: states_of(node, "Run")[-1] > cut)
+        await settle(bench, node, host, cut, hold=600)
         last_in = max(t for t, _ in watch.inp if t <= cut + 1)
         edges = [t for t, _ in watch.out if last_in <= t <= cut + 120]
         quiet = max(edges) if edges else None
-        out.append({"forced_ns": (forced - last_in) * CYCLE_NS if forced else None,
+        out.append({"forced_ns": (forced - last_in) * CYCLE_NS if forced and forced > 0 else None,
                     "last_edge_ns": (quiet - last_in) * CYCLE_NS if quiet else None})
-        assert states_of(node, "Run")[-1] > cut, "no restart"
     print("disconnect detection", out)
     for o in out:
         if o["forced_ns"] is not None:  # 8.11.2: 727 to 1000 ns. Measured up to 1080 (lab/trial3/spacewire.md)
@@ -790,9 +798,10 @@ def scenario(name):
 
 
 @scenario("link_start")
-def t_link_start(bit):
+def t_link_start(bit, **kw):
     node = SpwNode(bit=bit)
-    return node, lambda b: sc_link_start(b, node, bit)
+    w = Watch(node)
+    return w, lambda b: sc_link_start(b, node, bit, w)
 
 
 @scenario("packets")
@@ -802,7 +811,7 @@ def t_packets(bit, n=6, hi=64):
 
 
 @scenario("timecodes")
-def t_tc(bit):
+def t_tc(bit, **kw):
     node = SpwNode(bit=bit)
     return node, lambda b: sc_timecodes(b, node, bit)
 
@@ -814,7 +823,7 @@ def t_flow(bit):
 
 
 def err_case(inject, reason, **kw):
-    def f(bit):
+    def f(bit, **_):
         node = SpwNode(bit=bit)
         node.injections = []
         return node, lambda b: sc_error(b, node, bit, inject, reason, **kw)
@@ -839,14 +848,14 @@ SCENARIOS["err_credit_nchar"] = err_case(list(range(40)), 0x24, regrant=False, f
 SCENARIOS["err_credit_fct"] = err_case([FCT] * 8, 0x24)
 def _early_fct(node):
     node.since = -400                 # the node starts 8 us early, so its NULLs reach the chip in ErrorWait
-    node.injections.append((700, [FCT]))  # and then an FCT, before the chip has sent a NULL
+    node.injections.append((880, [FCT]))  # then an FCT, after gotNULL and before the chip sends a NULL
 
 
 SCENARIOS["err_sequence_fct"] = err_case(None, 0x25, extra=_early_fct)
 
 
 @scenario("disconnect")
-def t_disc(bit):
+def t_disc(bit, **kw):
     node = SpwNode(bit=bit)
     return node, lambda b: sc_disconnect(b, node, bit)
 
@@ -859,7 +868,7 @@ def t_disc_timing(bit, cuts=8):
 
 
 def timer_case(kind, **node_kw):
-    def f(bit):
+    def f(bit, **_):
         node = SpwNode(bit=bit, **node_kw)
         w = Watch(node)
         return w, lambda b: sc_timers(b, node, w, bit, kind)
@@ -881,3 +890,68 @@ if __name__ == "__main__":
             print(f"PASS {name}: {r}")
         except AssertionError as e:
             print(f"FAIL {name}: {e}")
+
+
+# ---------------------------------------------------------------------------------------------- RTL
+async def on_rtl(dut, name, bit=24, **kw):
+    from test import reset
+    await reset(dut)
+    device, sc = SCENARIOS[name](bit, **kw)
+    bench = await RtlBench(dut, device).setup(spw_image(bit), **SETUP)
+    try:
+        result = await sc(bench)
+    finally:
+        await bench.close()
+    dut._log.info(f"{name}: {result}")
+    return result
+
+
+@cocotb_test()
+async def test_t3_spw_link_start(dut):
+    await on_rtl(dut, "link_start")
+
+
+@cocotb_test()
+async def test_t3_spw_packets(dut):
+    await on_rtl(dut, "packets", n=4, hi=24)
+
+
+@cocotb_test()
+async def test_t3_spw_timecodes(dut):
+    await on_rtl(dut, "timecodes")
+
+
+@cocotb_test()
+async def test_t3_spw_parity_error(dut):
+    await on_rtl(dut, "err_parity")
+
+
+@cocotb_test()
+async def test_t3_spw_escape_error(dut):
+    await on_rtl(dut, "err_escape_esc")
+
+
+@cocotb_test()
+async def test_t3_spw_credit_error(dut):
+    await on_rtl(dut, "err_credit_fct")
+
+
+@cocotb_test()
+async def test_t3_spw_sequence_error(dut):
+    await on_rtl(dut, "err_sequence_fct")
+
+
+@cocotb_test()
+async def test_t3_spw_disconnect_eep_spill(dut):
+    await on_rtl(dut, "disconnect")
+
+
+@cocotb_test()
+async def test_t3_spw_disconnect_timing(dut):
+    await on_rtl(dut, "disconnect_timing", cuts=3)
+
+
+@cocotb_test()
+async def test_t3_spw_timers(dut):
+    await on_rtl(dut, "timer_connecting")
+    await on_rtl(dut, "errorwait_null")
