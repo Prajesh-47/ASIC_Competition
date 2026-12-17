@@ -29,13 +29,22 @@ def on_layer(box):
     return layer is not None and layer.getName() == LAYER
 
 
-def supply_columns(inst, pin_names):
-    """Die-frame (x0, x1) of each Metal4 column on the given macro pins."""
+def supply_columns(inst, pin_names, ylo, yhi):
+    """Die-frame (x0, x1, sy0, sy1) segments for each Metal4 column on the given macro pins.
+
+    Columns whose pins are split by a Metal4 obstruction in the macro's LEF
+    (VDD! and VDDARRAY! around the y=39.085..45.205 OBS bar) are emitted as
+    separate segments extending to ylo/yhi so no stripe crosses the OBS box.
+    """
     # MX mirrors the macro about its horizontal axis, which leaves x unchanged.
     if inst.getOrient() not in ("R0", "MX"):
         raise click.ClickException(f"{inst.getName()}: only R0 and MX are supported")
-    origin = inst.getBBox().xMin()
-    columns = set()
+    macro = inst.getBBox()
+    x_origin = macro.xMin()
+    y_origin, y_top = macro.yMin(), macro.yMax()
+    mx = inst.getOrient() == "MX"
+
+    by_x = {}
     for name in pin_names:
         mterm = inst.getMaster().findMTerm(name)
         if mterm is None:
@@ -43,10 +52,29 @@ def supply_columns(inst, pin_names):
         for mpin in mterm.getMPins():
             for box in mpin.getGeometry():
                 if on_layer(box):
-                    columns.add((origin + box.xMin(), origin + box.xMax()))
-    if not columns:
+                    x0, x1 = x_origin + box.xMin(), x_origin + box.xMax()
+                    if mx:
+                        y0, y1 = y_top - box.yMax(), y_top - box.yMin()
+                    else:
+                        y0, y1 = y_origin + box.yMin(), y_origin + box.yMax()
+                    by_x.setdefault((x0, x1), []).append((y0, y1))
+    if not by_x:
         raise click.ClickException(f"{inst.getName()}: no {LAYER} on {pin_names}")
-    return sorted(columns)
+
+    segments = []
+    for (x0, x1), spans in sorted(by_x.items()):
+        spans.sort()
+        merged = []
+        for y0, y1 in spans:
+            if merged and y0 <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], y1))
+            else:
+                merged.append((y0, y1))
+        for y0, y1 in merged:
+            sy0 = ylo if y0 <= y_origin else y0
+            sy1 = yhi if y1 >= y_top else y1
+            segments.append((x0, x1, sy0, sy1))
+    return segments
 
 
 def rewire_net(block, tech, net_name, macros, keepouts):
@@ -97,17 +125,18 @@ def rewire_net(block, tech, net_name, macros, keepouts):
     placed = 0
     for inst in macros:
         macro = inst.getBBox()
-        for x0, x1 in supply_columns(inst, SUPPLY_PINS[net_name]):
-            odb.dbSBox_create(swire, layer, x0, ylo, x1, yhi, "STRIPE")
-            odb.dbBox_create(bpin, layer, x0, ylo, x1, yhi)
+        for x0, x1, sy0, sy1 in supply_columns(inst, SUPPLY_PINS[net_name], ylo, yhi):
+            odb.dbSBox_create(swire, layer, x0, sy0, x1, sy1, "STRIPE")
+            odb.dbBox_create(bpin, layer, x0, sy0, x1, sy1)
             placed += 1
             cx = (x0 + x1) // 2
             for rail in rails:
                 over_macro = rail.yMax() > macro.yMin() and rail.yMin() < macro.yMax()
                 if not over_macro and rail.xMin() <= cx <= rail.xMax():
                     ry = (rail.yMin() + rail.yMax()) // 2
-                    for via in vias:
-                        odb.dbSBox_create(swire, via, cx, ry, "STRIPE")
+                    if sy0 <= ry <= sy1:
+                        for via in vias:
+                            odb.dbSBox_create(swire, via, cx, ry, "STRIPE")
     print(f"[INFO] {net_name}: removed {removed} shapes, placed {placed} column stripes")
 
 

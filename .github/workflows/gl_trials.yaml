@@ -21,7 +21,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [test_trial, test_trial2, test_stress_pool, test_stress_wild]
+        module:
+          - test_trial
+          - test_trial2
+          - test_stress_pool
+          - test_stress_wild
+          - test_t3_1553
+          - test_t3_spacewire
+          - test_t3_flexray
+          - test_t3_adb
+          - test_t3_ltc
+          - test_demos
     steps:
       - name: checkout repo
         uses: actions/checkout@v6
