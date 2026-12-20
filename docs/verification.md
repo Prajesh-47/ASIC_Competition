@@ -4,7 +4,7 @@ How the design is checked, what each check found, and what remains unchecked. Th
 
 ## Approach
 
-The RTL and most tests were written with AI assistance (`docs/ai-log.md`), so a test passing is weak evidence on
+The RTL and most tests were written with AI assistance ([`ai-use.md`](ai-use.md)), so a test passing is weak evidence on
 its own: the same mistake could be in both. The checks are built so that doesn't decide the result:
 
 - **Expected results come from elsewhere.** Protocol tests judge waveforms with device models written from each
@@ -51,21 +51,18 @@ by simulation only. The proofs cover logic, not pad thresholds or analog behavio
 
 ### Mutation results
 
-Run in a clean copy of the repository. In the last full run, 41 of 43 mutants were caught. The 2 survivors were
-real test gaps. They were fixed, as listed below, and rerunning them confirmed both are now caught, along with 2
-mutants added since. A full rerun of all 45 on the rewritten engine (branch `exp/timing-rtl`) then caught every
-one, 2 of them because they made a test run forever, which `mutate.sh` now counts as caught after 20 minutes.
+The last full run, on v2.1 (22c6689, 2026-11-28), caught 126 of 128 mutants. The 2 survivors were real test gaps:
+`CMPUI` with its constant cut to 8 bits, and `CRC` stepping on the wrong lane. Each now has a directed test
+(`test_cmpui_uses_all_nine_constant_bits`, `test_crc_steps_on_the_lane_it_names`) that was rerun and catches it.
 
-On v2 (branch `exp/v2` at 501eb31, 2026-11-11) the full list ran again, in four shards from four clean copies:
-106 mutants, 104 caught. The 2 survivors were both in the line coder and both proved equivalent, meaning no pin
-can tell the mutant from the original, so they were removed from the list with a note in `mutate.sh` saying why.
-`mutate.sh` used to count a mutant whose run produced no results file as caught; it now reports it separately,
-after that hid one fully invalid run (which nothing in these docs relied on).
+| Version | Mutants | Caught first time | Survivors |
+|---|---:|---:|---|
+| v1 | 43 | 41 | Two test gaps, fixed. All 45 were caught on the rewritten engine |
+| v2 (501eb31) | 106 | 104 | Both proved equivalent: no pin can tell them from the original. Removed, with the reason in `mutate.sh` |
+| v2.1 (22c6689) | 128 | 126 | Two test gaps, fixed |
 
-On v2.1 (`main` at 22c6689, 2026-11-28) the full list ran again, in four shards: 128 mutants, 126 caught. The 2
-survivors were real test gaps: `CMPUI` with its constant cut to 8 bits, and `CRC` stepping on the wrong lane.
-Two directed tests were added (`test_cmpui_uses_all_nine_constant_bits`, `test_crc_steps_on_the_lane_it_names`),
-and rerunning both mutants against them confirmed they are now caught.
+A mutant that makes a test run forever counts as caught after 20 minutes. One that produces no results file is
+reported separately, because counting those as caught once hid a run in which nothing had been tested.
 
 ## What the checks found
 
@@ -80,11 +77,15 @@ Real problems, and which check found them. This is the best evidence that the ch
 | Capture post-trigger count wrong in both RTL and model. A differential can't see an error both share | Directed capture test | Fixed in both |
 | Assembler moved labels when `ldi` needed two words, so jumps went wrong | Firmware tests | Fixed, with a guard that raises if labels move |
 | Mutants survived for return addresses shared between contexts, and for capture repeat timing | Mutation testing | Directed test, and an exact gap check in place of a tolerance |
-| **Setup timing fails at the slow corner** | Reading the post-route STA report. The precheck doesn't flag it | **Open.** See below |
+| Setup timing failed at the slow corner while the gds job was green | Reading the post-route STA report. The precheck doesn't flag it | Flow settings, and a CI job that fails on negative slack. A later tool update brought it back: see below |
 
 ## Known gaps
 
-- **Timing.** At 50 MHz, `main` (v2.1 with `SUB`, `CMPUI` and `CMPK`, gds 44918283875) meets setup with 1.68 ns
+- **The current tools don't close the frozen chip yet.** The freeze build (gds 46447638031, LibreLane 3.1.0.dev4)
+  passes every job. Tiny Tapeout has since moved its action to newer LibreLane and PDK versions, and the same RTL
+  fails there for two reasons: a new short check on the SRAM power stripes, and one slow-corner setup violation.
+  [`roadmap.md`](roadmap.md) tracks both.
+- **Timing.** At 50 MHz, the freeze build meets setup with 1.68 ns
   of slack at the slow corner (1.08 V, 125 °C) and hold with 0.295 ns. The worst setup path runs from the
   program SRAM's read data, through decode, to the next fetch address.
 - **Slew, cap and fanout.** That build has 0 cap and 0 fanout violations, and 1 slew violation at the slow
@@ -97,14 +98,15 @@ Real problems, and which check found them. This is the best evidence that the ch
   the every-pin, every-cycle comparison with the RTL uses random programs. Protocol programs are judged on the
   RTL by decoders on the pins.
 - **Not formally proved:** instruction cycle counts and pass-through identity. Both have simulation evidence only.
-- **Local gate-level runs need patched cell models**, because Icarus 12 doesn't drive `$setuphold` delayed nets. CI
-  uses Icarus 13 with the standard models, and CI's result is the one that counts.
+- **Two Icarus versions.** RTL runs need Icarus 12: Icarus 13 rejects `src/` because a few signals are used above
+  their declaration. Gate-level runs need Icarus 13: version 12 doesn't drive `$setuphold` delayed nets. CI uses
+  each where it fits. The frozen RTL was left alone.
 
 ## Running everything
 
 ```sh
 source .venv/bin/activate      # first: make, cocotb and mutate.sh all expect the venv's python on PATH
-cd test && make && python -m cocotb_tools.check_results results.xml    # RTL suite, about 3 minutes
+cd test && make && python -m cocotb_tools.check_results results.xml    # RTL suite, 3 to 20 minutes
 cd formal && ./run.sh                                                  # proofs, about 1 minute
 cd model && python3 -m tests.test_asm
 cd host && python3 -m tests.test_host

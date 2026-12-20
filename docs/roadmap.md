@@ -12,7 +12,7 @@ The deadline is **2027-01-18**. That leaves nine weeks.
 | What they look at | Where SPLICE stands | Verdict |
 |---|---|---|
 | **Can it be reprogrammed for protocols it wasn't designed for?** (the main criterion) | Two blind trials, 13 protocols, no change to the chip in either. Trial 2 had nothing blocked and nothing slower than the protocol asks | Strong, with one weakness: trial 2's *pool* was chosen by the designer. See "Evidence" below |
-| Which protocols are shown | 23 protocol families, all checked by device models written from each protocol's own rules | Strong |
+| Which protocols are shown | 28 protocol families (SpaceWire and 100BASE-TX below their required rates), all checked by device models written from each protocol's own rules | Strong |
 | What's unique | Inline alteration of live traffic, the open-drain bridge with a proof, four contexts that feed each other | Strong. A scan of 22 public entries' READMEs (last on 2026-11-28) found none describing inline alteration |
 | How it was designed and verified | Golden model compared every cycle, 128 mutants, formal proofs with negative controls, gate-level tests in CI, a log of what AI wrote and how each piece was checked | Strong |
 | **The write-up** (weighted heavily) | The docs still describe the plan in places, and some pages said things that stopped being true weeks ago | **The weakest part.** Fixed in part on 2026-11-14; the full pass is scheduled below |
@@ -96,6 +96,18 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 **Status, 2026-12-05:** weeks 3 to 5 are done ahead of their dates: trial 3 (`lab/trial3/results.md`), the spec pass
 (`architecture.md`, `programming.md`) and the four demos (`demo/run_demos.py`). Left: the verification and AI-use
 write-ups, signoff (the `gl_trials` workflow runs the trial suites on the post-route netlist), and the final read.
+
+**Status, 2026-12-20:** the verification and AI-use write-ups are done (`verification.md`, `ai-use.md`). Signoff is
+open, because the frozen chip doesn't build on Tiny Tapeout's current tools. Its CI action moved from LibreLane
+3.1.0.dev4 to 3.1.0.dev8 on 2026-12-03 and to 3.1.0rc1 on 2026-12-08, with a newer PDK. The RTL and flow haven't
+changed since the freeze tag, which passed.
+
+| Problem | Evidence | Fix |
+|---|---|---|
+| OpenROAD now counts the VPWR stripes over the SRAM's LEF obstructions as shorts | gds 47509780142 on `main` | A LEF with the 16 column gaps opened, after checking in the GDS that they're empty (`macro/README.md`). Splitting the stripes instead (branch `signoff/pdn-timing`) passes the new check, but precheck would reject the half-height power ports |
+| One slow-corner setup violation | Same run, and gds 50030671857 (-0.194 ns). There, two hold delay cells add 1.67 ns to one path from `prog_sram`; the next path passes by 0.32 ns. Hold repair kept the 1.0 ns it was told to on its estimate, and routing cost over 1.2 ns more | `GRT_RESIZER_SETUP_SLACK_MARGIN` at 2.5 ns, with the hold margin kept at 0.3 ns |
+
+Both fixes are on branch `signoff/lef-columns` and **haven't been through a gds run yet**.
 
 | Week | Dates | Work | Done when |
 |---|---|---|---|

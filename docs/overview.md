@@ -4,7 +4,7 @@ Start here. This page explains the project, every decision so far and the ideas 
 The technical source of truth is [`architecture.md`](architecture.md). If the two disagree, that spec wins, and
 this page needs fixing.
 
-*Last updated: 2026-11-14.*
+*Last updated: 2026-12-20.*
 
 ## In one paragraph
 
@@ -15,16 +15,17 @@ load new ones after the chip is made. It also does something an ordinary emulato
 middle of a live connection between two chips** and alter the traffic as it passes.
 
 **Where it stands:**
-- **Written and tested:** the whole chip exists as RTL (the hardware description), in its second version
-  (v2), sized for the 8x4 tiles the organisers confirmed. Its tests pass in simulation and again on the final
-  post-layout netlist, and it passes Tiny Tapeout's build and precheck.
-- **Protocols:** 23 protocol families run on the same chip with only a program change. 13 of them came from
-  two blind trials, where the protocols weren't picked to suit the design, and needed no change to the chip.
-- **Timing:** it meets 50 MHz in the worst case. The margins were thin, and a fix is being adopted
-  ([`roadmap.md`](roadmap.md)).
+- **Written and tested:** the whole chip exists as RTL (the hardware description), frozen as v2.1
+  since 2026-11-30 and sized for the 8x4 tiles the organisers confirmed. Its tests pass in simulation and again on
+  the post-layout netlist, and the frozen build passed Tiny Tapeout's build and precheck.
+- **Protocols:** 28 protocol families run on the same chip with only a program change. SpaceWire runs below its
+  required rate, and 100BASE-TX's logic works but its speed is out of reach. 18 were tried in three blind
+  trials, with no change to the chip during any of them.
+- **Timing:** the frozen build meets 50 MHz in the worst case, with 1.68 ns to spare. Tiny Tapeout has since
+  updated its tools, and the same design fails two checks under the new versions ([`roadmap.md`](roadmap.md)).
 - **Not done:** nothing has been on a real chip or board.
-- **What's next:** one last round of features, a freeze on 2026-11-29, then a third trial, demos and the
-  write-up. The plan is in [`roadmap.md`](roadmap.md).
+- **What's next:** a passing build on the updated tools, signoff, and a final read. The plan is in
+  [`roadmap.md`](roadmap.md).
 
 ## The competition
 
@@ -177,7 +178,7 @@ write-up is in [`verification.md`](verification.md).
 - A capture counting error that was in both the RTL and the model.
 - An assembler that moved labels.
 
-[`ai-log.md`](ai-log.md) records what AI tools wrote and how each piece was checked.
+[`ai-use.md`](ai-use.md) explains how AI was used and checked, and [`ai-log.md`](ai-log.md) has every entry.
 
 ## The adaptability trials
 
@@ -210,8 +211,8 @@ Results: [`../lab/trial3/results.md`](../lab/trial3/results.md).
 ## What's been shown, and what hasn't
 
 **Passing in the real chip-build flow:** build, DRC, LVS, precheck, and the full test suite at gate level. The
-slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 0.30 ns (gds run 46278459989, on
-`main` at 57f7e17).
+slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 0.30 ns (gds run 46447638031, the
+`v2.1-freeze` tag). **Not passing yet:** the same design on the tool versions Tiny Tapeout moved to in December.
 
 **Passing in simulation, with idealised electricals:**
 - UART, SPI and I2C, as controller and target.
@@ -233,23 +234,22 @@ slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 
 1. **Nothing is proven on silicon.** CMOS5L has no chips back yet, so there are no measured pad numbers.
 2. **The program lives in an SRAM macro with no silicon result on this process.** If the macro fails, so does
    the chip. A small fallback store is a candidate experiment ([`roadmap.md`](roadmap.md)).
-3. **Timing margin.** Setup has 1.68 ns to spare at the slow corner and hold 0.30 ns, both past their targets.
+3. **Timing margin.** In the freeze build, setup has 1.68 ns to spare at the slow corner and hold 0.30 ns, both
+   past their targets. Under the December tools one setup path misses by about 0.2 ns.
    Fanout and capacitance are clean; one slew violation remains, on the capture SRAM's write enable. The margin
    moves with placement: two small changes after it each failed setup on paths they don't touch
    ([`roadmap.md`](roadmap.md), risk 4), so the RTL now changes only to fix bugs.
 4. **The host on the demo board** bit-bangs SPI and hasn't run on hardware. The 4-bit host mode and `XFER`
    cut what it has to do, but only in simulation so far.
-5. **Time.** This is a solo entry, with nine weeks left and a feature freeze on 2026-11-29 to protect them.
+5. **Time.** This is a solo entry, due on 2027-01-18. The chip has been frozen since 2026-11-30 to protect it.
 
 ## What comes next
 
 The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 
-1. **Now:** make `main` the v2 chip, with the timing-margin fixes.
-2. **By 2026-11-29:** a last round of small features from trial 2's gaps, then freeze the chip.
-3. **December:** a third blind trial on the frozen chip, a tutorial, demos, and the spec rewritten as a
-   reference.
-4. **January:** the verification and AI-use write-ups, signoff, submission by the 18th.
+1. **Now:** a build of the frozen chip that passes every check on the updated tools.
+2. **Then signoff:** the trial suites on that build's final netlist, and a last look at every disabled check.
+3. **January:** a final read-through, and submission by the 18th.
 
 ## Where to read more
 
@@ -263,4 +263,5 @@ The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 | [`isa/exploration.md`](isa/exploration.md) | How the ISA was chosen, including Tomasulo and the research sources |
 | [`../host/README.md`](../host/README.md) | Host software, the board agent, and what hasn't run on a board |
 | [`../macro/README.md`](../macro/README.md) | How the SRAM is integrated, and why two checks are off |
-| [`ai-log.md`](ai-log.md) | What AI wrote and how it was checked |
+| [`ai-use.md`](ai-use.md) | How AI was used, what it got wrong, and how that was caught |
+| [`ai-log.md`](ai-log.md) | The row-by-row log behind that page |

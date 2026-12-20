@@ -19,7 +19,7 @@ Plain-language overview: [`docs/overview.md`](docs/overview.md) · Architecture:
 ## Status
 
 **The whole chip is built, hardened and tested in simulation.** One netlist, with only the program changing,
-runs 28 protocol families, one of them (SpaceWire) below its required rate:
+runs 28 protocol families. SpaceWire runs below its required rate, and 100BASE-TX can't reach its own:
 
 - **Built alongside the chip:** UART, SPI, I2C, JTAG, SWD, PS/2, WS2812, 1-Wire, CAN and low-speed USB.
 - **Blind trial 1** (protocols picked by a different AI model that hadn't seen the design, plus 4 of the
@@ -73,7 +73,8 @@ The programs are in [`model/firmware/`](model/firmware/), and the instruction se
 | `docs/adaptability.md` | The blind protocol trials: results, gaps found, and what was changed |
 | `docs/roadmap.md` | Review of the decisions so far, and the plan to submission |
 | `docs/isa/` | ISA studies, results sheets, and everything tried |
-| `docs/ai-log.md` | What was AI-written and how it was independently checked |
+| `docs/ai-use.md` | How AI was used, what it got wrong, and how that was caught |
+| `docs/ai-log.md` | The row-by-row log of what was AI-written and how it was checked |
 | `info.yaml` | TT project config (tiles, pinout, sources) |
 | `macro/` | IHP SRAM macro views, integration notes, and the evidence for each disabled flow check |
 | `flow/` | Our power step for the macros and a GDS check of it |
