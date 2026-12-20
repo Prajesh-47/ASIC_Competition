@@ -38,8 +38,8 @@ module bench;
   integer i, k;
   reg [7:0] got, room;
 
-  // SCK is the core clock / 10. Automatic, because a device can be waiting in it at the same time as the host
-  task automatic ticks(input integer n);
+  // SCK is the core clock / 10
+  task ticks(input integer n);
     repeat (n) @(negedge clk);
   endtask
 
@@ -72,15 +72,13 @@ module bench;
     now <= now + 1;
   end
 
-  // Device 1: the host of a DHT22 asks every 12 ms with a 1.2 ms start pulse
+  // Device 1: the host of a DHT22 asks every 12 ms with a 1.2 ms start pulse. This is a counter because the loop
+  // of waits it replaced hung on CI (Verilator 5.020)
   integer ask;
-  initial begin
-    #1;
-    if (device == 1) forever begin
-      ticks(50000); pull[4] = 1;
-      ticks(60000); pull[4] = 0;
-      ticks(490000);
-    end
+  always @(negedge clk) if (device == 1) begin
+    ask = ask == 599999 ? 0 : ask + 1;
+    if (ask == 50000) pull[4] = 1;
+    if (ask == 110000) pull[4] = 0;
   end
 
   // Device 2: a 93C46 in 16-bit mode, reads only: SK line 4, CS 5, SI 6, SO 7. Word n holds n * 0x1234 ^ 0xA5C3.
@@ -149,7 +147,7 @@ module bench;
     if (!$value$plusargs("cycles=%d", cycles)) cycles = 10000;
     if (!$value$plusargs("device=%d", device)) device = 0;
     if (!$value$plusargs("down=%h", down)) down = 0;
-    bits = 0; cmd = 0; fell = 0; state = 0; idcode = 0; clocks = 0; word = 0;
+    ask = 0; bits = 0; cmd = 0; fell = 0; state = 0; idcode = 0; clocks = 0; word = 0;
     $readmemh(prog_file, prog, 0, words - 1);
     $readmemh(host_file, script, 0, host_words - 1);
     ticks(10);
