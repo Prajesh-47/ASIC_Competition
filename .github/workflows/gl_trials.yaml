@@ -39,8 +39,7 @@ jobs:
       - name: Download the netlist
         uses: actions/download-artifact@v8
         with:
-          name: tt_submission
-          path: tt_submission
+          name: tt_submission  # holds a tt_submission folder of its own, like the gl_test action expects
           run-id: ${{ inputs.gds_run_id }}
           github-token: ${{ github.token }}
 
