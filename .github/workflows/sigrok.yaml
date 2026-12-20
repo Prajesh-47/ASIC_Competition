@@ -8,7 +8,7 @@ on:
 jobs:
   sigrok:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - name: Install sigrok-cli and Verilator

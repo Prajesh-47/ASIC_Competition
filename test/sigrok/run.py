@@ -265,7 +265,7 @@ def simulate(bench, name, case):
     done = subprocess.run(
         [*bench, f"+prog={BUILD}/{name}.hex", f"+words={len(prog.words)}", f"+host={BUILD}/{name}.host",
          f"+host_words={len(host)}", f"+cycles={case.cycles}", f"+device={case.device}", f"+down={case.down:x}",
-         f"+trace={BUILD}/{name}.txt"], capture_output=True, text=True, check=True)
+         f"+trace={BUILD}/{name}.txt"], capture_output=True, text=True, check=True, timeout=1800)
     with open(f"{BUILD}/{name}.txt", encoding="utf-8") as text:
         trace = [(int(t), int(v, 16)) for t, v in (line.split() for line in text)]
     return trace, [int(line[5:], 16) for line in done.stdout.splitlines() if line.startswith("host ")]

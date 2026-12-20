@@ -38,8 +38,8 @@ module bench;
   integer i, k;
   reg [7:0] got, room;
 
-  // SCK is the core clock / 10
-  task ticks(input integer n);
+  // SCK is the core clock / 10. Automatic, because a device can be waiting in it at the same time as the host
+  task automatic ticks(input integer n);
     repeat (n) @(negedge clk);
   endtask
 
