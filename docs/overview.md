@@ -17,14 +17,14 @@ middle of a live connection between two chips** and alter the traffic as it pass
 **Where it stands:**
 - **Written and tested:** the whole chip exists as RTL (the hardware description), frozen as v2.1
   since 2026-11-30 and sized for the 8x4 tiles the organisers confirmed. Its tests pass in simulation and again on
-  the post-layout netlist, and the frozen build passed Tiny Tapeout's build and precheck.
+  the post-layout netlist, and it passes Tiny Tapeout's build and precheck on their December tools.
 - **Protocols:** 28 protocol families run on the same chip with only a program change. SpaceWire runs below its
   required rate, and 100BASE-TX's logic works but its speed is out of reach. 18 were tried in three blind
   trials, with no change to the chip during any of them.
-- **Timing:** the frozen build meets 50 MHz in the worst case, with 1.68 ns to spare. Tiny Tapeout has since
-  updated its tools, and the same design fails two checks under the new versions ([`roadmap.md`](roadmap.md)).
+- **Timing:** it meets 50 MHz in the worst case with 0.30 ns to spare. The freeze build had 1.68 ns on the older
+  tools ([`roadmap.md`](roadmap.md)).
 - **Not done:** nothing has been on a real chip or board.
-- **What's next:** a passing build on the updated tools, signoff, and a final read. The plan is in
+- **What's next:** the trial suites on the new netlist, and a final read. The plan is in
   [`roadmap.md`](roadmap.md).
 
 ## The competition
@@ -211,8 +211,8 @@ Results: [`../lab/trial3/results.md`](../lab/trial3/results.md).
 ## What's been shown, and what hasn't
 
 **Passing in the real chip-build flow:** build, DRC, LVS, precheck, and the full test suite at gate level. The
-slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 0.30 ns (gds run 46447638031, the
-`v2.1-freeze` tag). **Not passing yet:** the same design on the tool versions Tiny Tapeout moved to in December.
+slow corner passes at 50 MHz with 0.30 ns to spare, and the worst hold slack is 0.20 ns (gds run 50635352806, on the tool
+versions Tiny Tapeout moved to in December; the RTL is the `v2.1-freeze` tag's).
 
 **Passing in simulation, with idealised electricals:**
 - UART, SPI and I2C, as controller and target.
@@ -234,9 +234,9 @@ slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 
 1. **Nothing is proven on silicon.** CMOS5L has no chips back yet, so there are no measured pad numbers.
 2. **The program lives in an SRAM macro with no silicon result on this process.** If the macro fails, so does
    the chip. A small fallback store is a candidate experiment ([`roadmap.md`](roadmap.md)).
-3. **Timing margin.** In the freeze build, setup has 1.68 ns to spare at the slow corner and hold 0.30 ns, both
-   past their targets. Under the December tools one setup path misses by about 0.2 ns.
-   Fanout and capacitance are clean; one slew violation remains, on the capture SRAM's write enable. The margin
+3. **Timing margin.** Setup has 0.30 ns to spare at the slow corner, which passes but is short of our own 1 ns
+   target; the same RTL had 1.68 ns on the older tools. Hold has 0.20 ns against a target of 0.15. Slew and
+   capacitance are clean. The margin
    moves with placement: two small changes after it each failed setup on paths they don't touch
    ([`roadmap.md`](roadmap.md), risk 4), so the RTL now changes only to fix bugs.
 4. **The host on the demo board** bit-bangs SPI and hasn't run on hardware. The 4-bit host mode and `XFER`
@@ -247,8 +247,8 @@ slow corner passes at 50 MHz with 1.68 ns to spare, and the worst hold slack is 
 
 The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 
-1. **Now:** a build of the frozen chip that passes every check on the updated tools.
-2. **Then signoff:** the trial suites on that build's final netlist, and a last look at every disabled check.
+1. **Now:** signoff: the trial suites on the final netlist, and a last look at every disabled check.
+2. **Alongside:** more protocols, judged by sigrok's decoders instead of our own.
 3. **January:** a final read-through, and submission by the 18th.
 
 ## Where to read more

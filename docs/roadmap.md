@@ -97,8 +97,8 @@ would shorten, with its gds cost, and adopted only if it pays. The author gave t
 (`architecture.md`, `programming.md`) and the four demos (`demo/run_demos.py`). Left: the verification and AI-use
 write-ups, signoff (the `gl_trials` workflow runs the trial suites on the post-route netlist), and the final read.
 
-**Status, 2026-12-20:** the verification and AI-use write-ups are done (`verification.md`, `ai-use.md`). Signoff is
-open, because the frozen chip doesn't build on Tiny Tapeout's current tools. Its CI action moved from LibreLane
+**Status, 2026-12-20:** the verification and AI-use write-ups are done (`verification.md`, `ai-use.md`). The
+frozen chip stopped building when Tiny Tapeout's tools changed, and builds again now. Its CI action moved from LibreLane
 3.1.0.dev4 to 3.1.0.dev8 on 2026-12-03 and to 3.1.0rc1 on 2026-12-08, with a newer PDK. The RTL and flow haven't
 changed since the freeze tag, which passed.
 
@@ -107,7 +107,10 @@ changed since the freeze tag, which passed.
 | OpenROAD now counts the VPWR stripes over the SRAM's LEF obstructions as shorts | gds 47509780142 on `main` | A LEF with the 16 column gaps opened, after checking in the GDS that they're empty (`macro/README.md`). Splitting the stripes instead (branch `signoff/pdn-timing`) passes the new check, but precheck would reject the half-height power ports |
 | One slow-corner setup violation | Same run, and gds 50030671857 (-0.194 ns). There, two hold delay cells add 1.67 ns to one path from `prog_sram`; the next path passes by 0.32 ns. Hold repair kept the 1.0 ns it was told to on its estimate, and routing cost over 1.2 ns more | `GRT_RESIZER_SETUP_SLACK_MARGIN` at 2.5 ns, with the hold margin kept at 0.3 ns |
 
-Both fixes are on branch `signoff/lef-columns` and **haven't been through a gds run yet**.
+**Both fixes pass every job** (gds run 50635352806: gds, precheck, viewer, timing, and the default suite on the post-route
+netlist, 79 passed and 1 skipped there by design). Setup slack is 0.304 ns at the slow corner, under our own 1 ns target, and
+hold 0.202 ns. Slew, capacitance, DRC, LVS and the power grid are clean. Left for signoff: the trial suites on this
+netlist (`gl_trials`), and pinning the action version that is submitted, so it can't move again before January 18.
 
 | Week | Dates | Work | Done when |
 |---|---|---|---|

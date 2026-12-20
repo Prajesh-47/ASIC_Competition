@@ -4,8 +4,8 @@ IHP SRAM macro views used by SPLICE.
 
 | Macro | Use | Size (µm) |
 |---|---|---|
-| `RM_IHPSG13_1P_256x16_c2_bm_bist` | Program memory | 236.8 × 118.78 |
-| `RM_IHPSG13_1P_512x16_c2_bm_bist` | Capture memory | 236.8 × 191.34 |
+| `RM_IHPSG13_1P_256x16_c2_bm_bist` | v1's program memory, unused now | 236.8 × 118.78 |
+| `RM_IHPSG13_1P_512x16_c2_bm_bist` | Program memory and capture memory, one each | 236.8 × 191.34 |
 
 ## Where the files come from
 
@@ -31,9 +31,9 @@ directory. `test/models/` holds the matching simulation models.
 - **Design rule for the real engine:** give each macro its own registers placed close to it, and don't
   run a shared bus between the macros. This cut slew violations at the macro pins from 46 to 9 and
   capacitance violations from 10 to 6 (CI runs 42073457768 and 42076994258). On the full v2.1
-  design (mirrored macros, gds 46278459989) one remains: slew at `cap_sram/A_WEN`, slow corner,
-  -0.039 ns, with no capacitance violations. Four attempts to clear it moved setup by 1-2 ns
-  (branches `exp/slew-*`), so it is left for signoff.
+  design (mirrored macros, gds 46278459989) one remained: slew at `cap_sram/A_WEN`, slow corner,
+  -0.039 ns. Four attempts to clear it moved setup by 1-2 ns (branches `exp/slew-*`). On the December
+  tools it's gone by itself, with no capacitance violations either (gds run 50635352806).
 
 ## What was learned from other designs
 
@@ -76,6 +76,13 @@ outside the columns. IHP's own LEF is unchanged beside it. To check the derived 
 cd macro/RM_IHPSG13_1P_512x16_c2_bm_bist && M=RM_IHPSG13_1P_512x16_c2_bm_bist
 python3 ../../flow/open_macro_columns.py --check $M.lef $M.gds ${M}_open_columns.lef    # needs gdstk
 ```
+
+It passes gds, LVS, DRC and precheck (gds run 50635352806).
+
+The competition FAQ asks entrants not to edit only the LEF to get past precheck, because the power pins must match
+the GDS. That isn't what this does: the freeze build passed precheck with IHP's own LEF, the edit answers a
+check in the router instead, no pin is moved or added, and the file describes the GDS more accurately than before. [MarcosAsh/protocol-emulator](https://github.com/MarcosAsh/protocol-emulator)
+makes the same edit.
 
 ## Open question
 

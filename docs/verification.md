@@ -30,7 +30,7 @@ its own: the same mistake could be in both. The checks are built so that doesn't
 | Formal | Temporal induction with Yosys. See below | `formal/` |
 | Mutation | Each mutant breaks the RTL in one way, and the suite must fail. See below | `test/mutate.sh` |
 | Gate level | The same cocotb tests on the post-route netlist in CI, with fewer random runs | `gl_test` job |
-| Timing | CI fails on negative setup or hold slack, or any setup or hold violation, at any corner. The gds job alone passed a build 0.57 ns short. Slew and capacitance are not checked by this job; the flow reports them, and one slew violation is open (`cap_sram/A_WEN`, slow corner) | `timing` job, `flow/check_timing.py` |
+| Timing | CI fails on negative setup or hold slack, or any setup or hold violation, at any corner. The gds job alone passed a build 0.57 ns short. Slew and capacitance are not checked by this job; the flow reports them, with no violations on the current build | `timing` job, `flow/check_timing.py` |
 
 ### Protocols tested
 
@@ -82,17 +82,10 @@ Real problems, and which check found them. This is the best evidence that the ch
 
 ## Known gaps
 
-- **The current tools don't close the frozen chip yet.** The freeze build (gds 46447638031, LibreLane 3.1.0.dev4)
-  passes every job. Tiny Tapeout has since moved its action to newer LibreLane and PDK versions, and the same RTL
-  fails there for two reasons: a new short check on the SRAM power stripes, and one slow-corner setup violation.
-  [`roadmap.md`](roadmap.md) tracks both.
-- **Timing.** At 50 MHz, the freeze build meets setup with 1.68 ns
-  of slack at the slow corner (1.08 V, 125 °C) and hold with 0.295 ns. The worst setup path runs from the
-  program SRAM's read data, through decode, to the next fetch address.
-- **Slew, cap and fanout.** That build has 0 cap and 0 fanout violations, and 1 slew violation at the slow
-  corner: the capture SRAM's write enable `cap_sram/A_WEN`, 0.634 ns against the pin's 0.595 ns limit. Four fixes were
-  tried (`ai-log.md`, 2026-11-23); each one-cell change moved setup by 1-2 ns, so it is left for signoff on the
-  frozen RTL.
+- **Timing margin is thin.** On Tiny Tapeout's current tools the chip passes every job (gds run 50635352806) with 0.304 ns of
+  setup slack at the slow corner (1.08 V, 125 °C) and 0.202 ns of hold. The same RTL had 1.68 ns and 0.295 ns on
+  the tools of the freeze (gds 46447638031, LibreLane 3.1.0.dev4). Our own setup target is 1 ns. Slew and
+  capacitance have no violations, and the four high-fanout nets are reported, not failed.
 - **No silicon or pad data.** CMOS5L has neither yet, so pad delays and thresholds are unknowns in everything above.
 - **No board run.** The host CLI and RP2350 agent have only run against RTL replay and stand-ins.
 - **Protocol firmware isn't compared cycle by cycle.** The model runs any program (`python -m splice.run`), but

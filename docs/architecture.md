@@ -118,7 +118,7 @@ Per-pair FSM: `IDLE → A_HOLDS` (A low first: drive B low) / `B_HOLDS` (mirror)
 
 ### 5.1 Timing rules
 - **One instruction is 1 cycle plus its delay field.** Only explicit wait instructions can stall: `WAIT`, `WAITT`, `PULLW`, and any instruction with the tick qualifier.
-- **Taken jumps cost nothing extra.** The macro's read data is decoded in the same cycle, and this closes timing at 50 MHz (1.68 ns of setup slack at the slow corner).
+- **Taken jumps cost nothing extra.** The macro's read data is decoded in the same cycle, and this closes timing at 50 MHz (0.30 ns of setup slack at the slow corner on the current tools, 1.68 ns on the freeze's).
 - **Pin effects land on the clock edge ending the instruction's first cycle.** Inputs pass a 2-flop synchronizer, so `IN`, `WAIT` and `PROBE` see a pin 2 cycles late. These latencies are fixed and published.
 - **First instruction runs a fixed 1 cycle after `START`.** The macro holds its output during delays.
 - **Missed tick:** if a tick fires while the last one is still pending, the context's `M` flag is set, so a late program is visible and doesn't silently produce a wrong waveform. `M` changes on the following cycle and beats `JMP M` clearing it in the same cycle, so a miss can't be lost. `JMP M` reads and clears it. Until the adaptability trial this set `F`, which also means a full FIFO and a WAIT timeout, so a timer left running made both look true and firmware had to stop it first.
@@ -274,7 +274,7 @@ Calibration: the same script on the stub gives 150 cells / 2,221 µm², against 
 - **Flow:** a public 6x4 CMOS5L project hardens three `1P_512x16` macros with gds, precheck and SDF gate-level jobs green. It relies on a custom PDN step and changes to the template's "do not change" settings.
 - **Shuttle:** no macro found on CMOS5L shuttle TTIHP 0.4. Macros are found on SG13G2 shuttles 26a and 26b.
 - **Silicon:** one user report of a `1024x8` test on SG13G2 (TTIHP 0.2). No CMOS5L silicon result found.
-- **Our harden:** both macros pass gds, precheck and gate-level tests with our own power step (CI run 42076994258, stub plus self-test). On the full v2.1 design one slew violation is left, `cap_sram/A_WEN` at the slow corner (−0.039 ns), and no capacitance violations; see `macro/README.md`.
+- **Our harden:** both macros pass gds, precheck and gate-level tests with our own power step (CI run 42076994258, stub plus self-test). The full v2.1 design has no slew or capacitance violations (gds run 50635352806).
 - **Acceptance:** confirmed by the organisers' update email. An independent walkthrough ([IHP SRAM macro on a CMOS5L tile](https://kdp1965.github.io/ihp-um-janestreet-prism/ihp_sram_macro.html)) reports the same Metal4 obstruction bar and the same absence of real metal under it that `flow/check_macro_columns.py` found.
 
 | Macro | Size (µm) | µm² | % of die | µm²/bit |
@@ -358,7 +358,7 @@ The original ten-week schedule was outrun in its first week. The current plan, w
 - [x] Macro acceptance on the CMOS5L shuttle: confirmed by the organisers
 - [ ] Pad characterisation: none exists yet for CMOS5L, so treat the electrical limits in section 3 as provisional
 - [ ] Program reload: a deselected design powers down and loses its state, so the host must reload after selection
-- [ ] One slew violation at a macro pin, `cap_sram/A_WEN` at the slow corner (−0.039 ns); four fixes tried and dropped, left for signoff (`roadmap.md`)
+- [x] The slew violation at `cap_sram/A_WEN` is gone on the current tools (gds run 50635352806)
 - [x] Unified single-port memory conflicts with fixed cycle counts: resolved with two macros (section 7.3)
 - [x] Does 6x4 fit engine + fabric + capture? Yes: every build through exp/integrate-1 closed on 6x4
 - [x] 8x4 approval: confirmed final by the organisers on 2026-11-09; the die is 1724.16 × 710.64 µm (+33.7%)
