@@ -60,6 +60,25 @@ back on).
 | `ERROR_ON_ILLEGAL_OVERLAPS` = 0 | Magic reports stripes crossing M4 obstructions in the macro's LEF | All are in one band on the VDD columns (macro y ≈ 39–45 µm). `flow/check_macro_columns.py` shows the real GDS has no conflicting Metal4 on any of the 40 columns of either macro |
 | `RUN_MAGIC_DRC` = 0, KLayout DRC on | Magic flags the foundry macro's internals. The cause wasn't investigated further | All 87,223 errors are inside the macro footprints, 0 outside. KLayout DRC, which precheck also runs, reports 0 |
 
+## The opened LEF
+
+IHP's LEF puts a Metal4 obstruction across the 6 µm between `VDD!` and `VDDARRAY!` on 16 columns of the 512x16
+macro. From LibreLane 3.1.0.dev8, OpenROAD counts our stripes crossing it as shorts and stops (gds 47509780142).
+Splitting the stripes there isn't an option: precheck rejects a power port that ends more than 10 µm from
+either die edge.
+
+The flow therefore reads `RM_IHPSG13_1P_512x16_c2_bm_bist_open_columns.lef`, which `flow/open_macro_columns.py`
+derives from IHP's file by dropping those 16 rectangles and nothing else. The script refuses to write it unless
+the GDS has no Metal4 and no Via3 in any of the 16 gaps, and the remaining obstructions still cover everything
+outside the columns. IHP's own LEF is unchanged beside it. To check the derived file:
+
+```sh
+cd macro/RM_IHPSG13_1P_512x16_c2_bm_bist && M=RM_IHPSG13_1P_512x16_c2_bm_bist
+python3 ../../flow/open_macro_columns.py --check $M.lef $M.gds ${M}_open_columns.lef    # needs gdstk
+```
+
+## Open question
+
 Bridging `VDD!` and `VDDARRAY!` with one stripe ties them to the same supply. Every design found so
 far does this, but no IHP document confirming it was found. **Open:** LVS treats the macro as a black
 box, so only the GDS check above covers shorts inside the macro's footprint.
