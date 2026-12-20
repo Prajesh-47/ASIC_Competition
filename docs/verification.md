@@ -77,6 +77,7 @@ Real problems, and which check found them. This is the best evidence that the ch
 | Capture post-trigger count wrong in both RTL and model. A differential can't see an error both share | Directed capture test | Fixed in both |
 | Assembler moved labels when `ldi` needed two words, so jumps went wrong | Firmware tests | Fixed, with a guard that raises if labels move |
 | Mutants survived for return addresses shared between contexts, and for capture repeat timing | Mutation testing | Directed test, and an exact gap check in place of a tolerance |
+| The I2C bridge gives a false clock when the target stretches SCL, which shifts the bytes. The existing stretching test passed because its controller paused when SCL fell again | Review by a separate AI agent, then RTL tests with strict controllers | Firmware that forwards SCL instead (`i2c_bridge_stretch.s`), with a control showing the hardware bridge fails. The RTL is frozen, so the limit stays documented |
 | Setup timing failed at the slow corner while the gds job was green | Reading the post-route STA report. The precheck doesn't flag it | Flow settings, and a CI job that fails on negative slack. A later tool update brought it back: see below |
 
 ## Known gaps

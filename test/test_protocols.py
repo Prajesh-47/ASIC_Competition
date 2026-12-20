@@ -563,6 +563,111 @@ async def test_bridge_fails_with_too_short_a_holdoff(dut):
     await reset(dut)
 
 
+class StrictController:
+    """An I2C controller with real low and high times. It waits for SCL to rise, as clock stretching requires, and
+    from then on one high period is one clock bit. i2c_through_bridge's controller is more forgiving: it pauses if
+    SCL falls again part-way, which hid that the hardware bridge gives a false clock while B stretches."""
+
+    def __init__(self, sent, t_low, t_high, sync):
+        self.seq = [b for byte in sent for b in [(byte >> k) & 1 for k in range(7, -1, -1)] + [1]]
+        self.t_low, self.t_high, self.sync = t_low, t_high, sync
+        self.scl, self.sda, self.state, self.n, self.i, self.got = 1, 1, "idle", 0, 0, []
+
+    def go(self, state):
+        self.state, self.n = state, 0
+
+    def step(self, scl, sda):
+        self.n += 1
+        if self.state == "idle" and self.n >= 60:
+            self.sda = 0
+            self.go("start")
+        elif self.state == "start" and self.n >= self.t_high:
+            self.scl = 0
+            self.go("low")
+        elif self.state == "low":
+            if self.n == 15:
+                self.sda = self.seq[self.i] if self.i < len(self.seq) else 0
+            if self.n >= self.t_low:
+                self.scl = 1
+                self.go("rise")
+        elif self.state == "rise" and scl:
+            self.sample = sda
+            self.go("high")
+        elif self.state == "high":
+            if self.n == self.t_high // 2:
+                self.sample = sda
+            # With clock synchronization, SCL falling early ends the high period
+            if self.n >= self.t_high or (self.sync and not scl):
+                if self.i == len(self.seq):
+                    self.sda = 1
+                    self.go("done")
+                    return
+                self.got.append(self.sample)
+                self.i += 1
+                self.scl = 0
+                self.go("low")
+
+
+async def i2c_strict(dut, source, mode, stretch, sync, **defines):
+    """Returns what was sent, what the target saw, the controller's ACKs, and whether it finished."""
+    from test_contexts import set_contexts  # that module imports this one
+    t_low, t_high, rise, holdoff = mode
+    prog = firmware(source, **defines)
+    await stop(dut)
+    await set_contexts(dut, prog, prog.nctx)
+    await write_reg(dut, 1, 0x11 if "stretch" in source else 0)
+    await write_reg(dut, 3, holdoff)
+    await load_program(dut, prog.words)
+    await start(dut)
+    sent = [0xA4, 0x5C, 0x3A, 0x77]
+    ctl, target = StrictController(sent, t_low, t_high, sync), Target(stretch)
+    a_scl, a_sda, b_scl, b_sda = Bus(rise), Bus(rise), Bus(rise), Bus(rise)
+
+    def buses(t, out, oe):
+        ctl.step(a_scl.level, a_sda.level)
+        low = lambda x: (oe >> x) & 1 and not (out >> x) & 1
+        t_scl, t_sda = target.update(b_scl.level, b_sda.level)
+        la = a_scl.step(ctl.scl == 0 or low(0))
+        lb = a_sda.step(ctl.sda == 0 or low(1))
+        lc = b_scl.step(t_scl == 0 or low(4))
+        ld = b_sda.step(t_sda == 0 or low(5))
+        return 0xCC | la | (lb << 1) | (lc << 4) | (ld << 5)
+
+    await capture(dut, 37 * (2 * t_low + t_high + 4 * rise + 40) + stretch + 600, buses)
+    dut.uio_in.value = 0xFF
+    await stop(dut)
+    await write_reg(dut, 0, 0)
+    await write_reg(dut, 1, 0)
+    return sent, target.bytes, ctl.got[8::9], ctl.state == "done"
+
+
+STRICT = {"100 kHz": ((260, 200, 50, 108), 200), "400 kHz": ((65, 30, 15, 38), 60)}
+
+
+@cocotb.test()
+async def test_i2c_stretching_with_a_strict_controller(dut):
+    """Clock forwarding carries any stretch, with or without clock synchronization, and can still hide an ACK."""
+    await reset(dut)
+    for name, (mode, low) in STRICT.items():
+        for sync in (False, True):
+            for stretch in (0, 50, 2000):
+                sent, got, acks, done = await i2c_strict(dut, "i2c_bridge_stretch.s", mode, stretch, sync, LOW=low)
+                assert done and got == sent and acks == [0] * 4, f"{name} {stretch} {sync}: {got} {acks}"
+        sent, got, acks, done = await i2c_strict(dut, "i2c_nack_stretch.s", mode, 2000, False, LOW=low)
+        assert done and got == sent and acks == [0, 0, 1, 0], f"{name}: nack {got} {acks}"
+
+
+@cocotb.test()
+async def test_hardware_scl_bridge_fails_when_the_target_stretches(dut):
+    """Control, and a known limit of i2c_bridge.s: fine without stretching, a false clock with it."""
+    await reset(dut)
+    for name, (mode, _) in STRICT.items():
+        sent, got, acks, done = await i2c_strict(dut, "i2c_bridge.s", mode, 0, False)
+        assert done and got == sent and acks == [0] * 4, f"{name}: {got} {acks}"
+        sent, got, acks, done = await i2c_strict(dut, "i2c_bridge.s", mode, 2000, False)
+        assert got != sent, f"{name}: the false clock should have shifted the bytes"
+
+
 def can_stuff(bits):
     """Bit stuffing as the CAN spec has it: after five equal bits, insert the opposite."""
     out, last, run = [], None, 0

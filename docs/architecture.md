@@ -100,7 +100,9 @@ Bidirectional I2C pass-through: either side may pull low; SPLICE must mirror it 
 
 Per-pair FSM: `IDLE → A_HOLDS` (A low first: drive B low) / `B_HOLDS` (mirror) → on originator release: stop driving, enter `HOLDOFF` for N cycles (≥ sync latency + pad delay) ignoring the driven side, → `IDLE`. Both low simultaneously → pick A, record arbitration flag.
 
-**Holdoff is a per-pair register (decided 2026-11-06).** In the model, too short and the bridge reads its own slowly rising line as a new low; too long and it misses a real edge at 400 kHz. No fixed value covers both a 1000 ns rise at 100 kHz (needs 64+ cycles) and 400 kHz (48 or fewer). See [`isa/flexibility.md`](isa/flexibility.md). Commercial buffers avoid this with an analog offset that our digital pads can't use.
+**Holdoff is one register, shared by all pairs (decided 2026-11-06).** In the model, too short and the bridge reads its own slowly rising line as a new low; too long and it misses a real edge at 400 kHz. No fixed value covers both a 1000 ns rise at 100 kHz (needs 64+ cycles) and 400 kHz (48 or fewer). See [`isa/flexibility.md`](isa/flexibility.md). Commercial buffers avoid this with an analog offset that our digital pads can't use.
+
+**Limit: a target that stretches the clock.** If B still holds SCL low when A lets go, the bridge releases A for the whole holdoff before it looks at B, so the controller sees a false clock pulse and the bytes shift. Found 2026-12-20; the proofs cover deadlock, double driving and release time, not this. Use the hardware bridge for SDA, and for SCL only when the target never stretches. Otherwise forward SCL in firmware (`i2c_bridge_stretch.s`, or `i2c_nack_stretch.s` to inject as well): it holds A low until B has really risen, which the controller sees as ordinary stretching. The cost is one context and a low time chosen for the bus speed.
 
 **Must be formally proven:** no deadlock, never drives both sides from each other, release within bounded cycles. Commercial chips (I2C buffers/repeaters) exist only for this problem — solving it cleanly is a headline.
 

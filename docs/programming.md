@@ -132,5 +132,6 @@ bit:    outb.t  TX, bit       ; one word per data bit
 - Four registers. `TO` and `BC` can be borrowed as scratch when no `WAIT` timeout or bit loop is running.
 - `TCAP` saturates at 1.31 ms: time longer intervals with an outer loop.
 - `CALL` is one level.
+- `odb` on SCL gives the controller a false clock if the target stretches it. Use `i2c_bridge_stretch.s` then.
 - `AUX_OUT` reads 0 while the engine is stopped. An active-low strobe on it needs an inverter or pull-up on the board.
 - Inputs are seen 2 cycles late, and with `n` contexts a context reacts only on its own slots.

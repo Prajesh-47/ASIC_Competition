@@ -42,6 +42,7 @@ These are the cases that show whether the checks work.
 | It blamed a flow setting for a timing loss | The tool's own logs, which contradicted it. The log keeps the correction |
 | A mutation run from an incomplete copy counted 96 mutants as caught when nothing had run | Noticing missing results files. The script now reports them separately |
 | The 1553 receiver tolerated ±100 ns where the standard asks ±150 ns | A checker written from the standard |
+| The I2C bridge corrupts data if the target stretches the clock, and its stretching test used a controller too forgiving to notice | A review agent asked to attack the design, then RTL tests with strict controllers (2026-12-20) |
 | A fix for the SRAM power stripes satisfied the new tools but would have failed Tiny Tapeout's precheck | Reading the precheck's source before relying on it (2026-12-20) |
 
 ## What this doesn't rule out
