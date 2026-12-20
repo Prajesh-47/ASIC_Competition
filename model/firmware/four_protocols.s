@@ -31,6 +31,7 @@ spi:    set     SCK, 0
         side    SCK
         tset    HALF
 next:   pullw   8
+        tphase  period        ; restart the bit timer, which ran on during the wait
 tx:     out.t   MOSI ns side=0
         outb.t  MOSI, tx side=1
         jmp     next
@@ -39,6 +40,7 @@ utx:    set     TX, 1
         mode    TX, eng
         tset    BIT
 utop:   pullw   8
+        tphase  period        ; restart the bit timer, which ran on during the wait
         set.t   TX, 0
 ubit:   outb.t  TX, ubit
         set.t   TX, 1

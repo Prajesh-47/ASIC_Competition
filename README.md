@@ -33,6 +33,10 @@ runs 28 protocol families. SpaceWire runs below its required rate, and 100BASE-T
   Mbit/s, short of the 10 required: the chip can't tick on D xor S of two lines. See
   [`lab/trial3/results.md`](lab/trial3/results.md).
 
+- **Judged by outside software:** [sigrok](https://sigrok.org)'s own decoders read 22 more protocols off the RTL's
+  pins, among them DMX512, I2S, RC-5, RC-6, Qi, DHT22 and EM4100, mostly in the sending direction. They also confirm
+  12 of the programs above, and found a real bug in our UART. See [`docs/sigrok.md`](docs/sigrok.md).
+
 Up to four protocols run at once, one per context, and contexts can feed each other, so the chip can bridge
 one protocol to another by itself. Inline, it passes I2C through an open-drain bridge (formally proven for
 specific rise and holdoff values), forces a NACK, and flips bits inside live UART traffic.

@@ -7,7 +7,11 @@
         set     DO, 0
         mode    DO, eng
         tset    PERIOD
-word:   pullw   16
+word:   pull                  ; a word already there goes out with no gap
+        jmp     nf, got
+        pullw   16
+        tphase  period        ; restart the bit timer, which ran on during the wait
+got:    bci     16
 bit:    tstb
         out     15            ; shift only: line 15 doesn't exist
         jmp     z, one

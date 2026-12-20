@@ -238,6 +238,49 @@ async def test_i2c_target(dut):
 
 
 @cocotb.test()
+async def test_first_bit_after_an_idle_wait(dut):
+    """A word that arrives while the program waits, at 12 phases of its bit timer. The timer runs on while PULLW
+    waits, so a program that doesn't restart it sends a first bit of any length from nothing to one period."""
+    await reset(dut)
+
+    async def low_or_high(name, word, line, idle, defines):
+        widths = []
+        for phase in range(12):
+            await stop(dut)
+            await load_program(dut, firmware(name, **defines).words)
+            await start(dut)
+            await ClockCycles(dut.clk, 300 + 5 * phase)
+            task = cocotb.start_soon(fifo_write(dut, [word]))
+            trace = await capture(dut, 900)
+            await task
+            levels = [level(o, e, line, idle) for o, e, _ in trace]
+            edges = [i for i in range(1, len(levels)) if levels[i] != levels[i - 1]]
+            widths.append([b - a for a, b in zip(edges, edges[1:])])
+        return widths
+
+    for widths in await low_or_high("uart_tx.s", 0x55, 4, 1, dict(BIT=60)):
+        assert widths[:9] == [60] * 9, f"UART: bits last {widths}"
+    for widths in await low_or_high("ws2812.s", 0xA000, 4, 0, {}):
+        assert 60 <= widths[0] + widths[1] <= 66, f"WS2812: the first bit's period is {widths[0] + widths[1]} cycles"
+    for phase in range(12):  # SPI's clock was never short, but its first data bit could change right before SCK
+        await stop(dut)
+        await load_program(dut, firmware("spi_master.s", HALF=20).words)
+        await start(dut)
+        await ClockCycles(dut.clk, 300 + 3 * phase)
+        task = cocotb.start_soon(fifo_write(dut, [0x5500]))
+        trace = await capture(dut, 900)
+        await task
+        sck, mosi = ([level(o, e, line, 1) for o, e, _ in trace] for line in (4, 5))
+        setup = sck.index(1) - mosi.index(0)
+        assert setup == 20, f"SPI: the first data bit has {setup} cycles before SCK rises"
+    for widths in await low_or_high("can_tx.s", 0x5555, 4, 1, dict(BIT=60)):
+        assert widths[:8] == [60] * 8, f"CAN: bits last {widths}"
+    for widths in await low_or_high("usb_ls_tx_code.s", 0xC380, 5, 1, {}):
+        assert widths[:6] == [33] * 6, f"USB: the sync field's bits last {widths}"
+    await stop(dut)
+
+
+@cocotb.test()
 async def test_ws2812_pulse_widths(dut):
     """Written after the instruction list was fixed: classified by the datasheet's windows."""
     await reset(dut)

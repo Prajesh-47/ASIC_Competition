@@ -110,12 +110,16 @@ UART transmit, 8N1, the whole program (`model/firmware/uart_tx.s`):
         mode    TX, eng
         tset    BIT
 top:    pullw   8             ; byte from the host, BC = 8
+        tphase  period        ; restart the bit timer, which ran on during the wait
         set.t   TX, 0         ; start bit
 bit:    outb.t  TX, bit       ; one word per data bit
         set.t   TX, 1         ; stop bit
         jmp     top
 ```
 
+- **After a wait, restart the timer:** the period timer keeps running while `pullw` or `wait` holds the program, and
+  one tick stays pending. Without `tphase period` the next `.t` goes through at once, and the first bit is short by
+  a random amount. Where a gap between words matters too, try `pull` first and restart only if it set `F` (`ws2812.s`).
 - **Receive at mid-bit:** `wait RX, fall` then `tphase threehalf`, so the first `.t` lands in the middle of bit 0.
 - **Measure, don't wait:** `tsrc line, both` and `tcap.t r` give each interval's length after it ends: pulse-width
   codes, auto-baud, Manchester by run lengths.

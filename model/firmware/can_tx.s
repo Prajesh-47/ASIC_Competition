@@ -12,6 +12,7 @@
         ldi     r2, 0
         ldi     r3, 1
         pullw   16
+        tphase  period        ; restart the bit timer, which ran on during the wait
         call    send
         pullw   11
         call    send

@@ -14,6 +14,7 @@
         poly    r1
         code    nrzi, ones 6, diff
         pullw   16
+        tphase  period        ; restart the bit timer, which ran on during the wait
 sp:     outb.t  DM, sp        ; SYNC and PID, outside the CRC
         ldi     r0, 0xFFFF
         pullw   16

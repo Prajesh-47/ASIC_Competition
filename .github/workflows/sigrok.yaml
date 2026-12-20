@@ -1,0 +1,21 @@
+name: sigrok
+# Bus recordings from the RTL, decoded by sigrok's own protocol decoders (test/sigrok/run.py)
+on:
+  push:
+    paths: ['src/**', 'model/**', 'test/sigrok/**', '.github/workflows/sigrok.yaml']
+  workflow_dispatch:
+
+jobs:
+  sigrok:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install sigrok-cli and Verilator
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y sigrok-cli verilator
+          sigrok-cli --version | head -3
+          verilator --version
+      - name: Judge every protocol
+        run: python3 test/sigrok/run.py

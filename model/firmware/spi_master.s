@@ -14,6 +14,7 @@
         side    SCK
         tset    HALF
 top:    pullw   8
+        tphase  period        ; restart the bit timer, which ran on during the wait
 bit:    out.t   MOSI ns side=0
         inb.t   MISO, bit side=1
         push

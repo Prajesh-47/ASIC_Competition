@@ -13,6 +13,7 @@
         ldi     r2, 0
         ldi     r3, 1
         pullw   16
+        tphase  period        ; restart the bit timer, which ran on during the wait
         call    send          ; SYNC and PID
         ldi     r0, 0xFFFF    ; the CRC covers only what comes next
         pullw   16

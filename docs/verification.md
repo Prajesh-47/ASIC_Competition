@@ -22,6 +22,7 @@ its own: the same mistake could be in both. The checks are built so that doesn't
 | Differential | 104 random programs: 40 at one context, 40 at two, 24 at three or four. Every output pin each cycle, and all architectural state every 16 cycles, model against RTL | `test/test.py` |
 | Coverage | 93 bins: every jump condition taken and not, every wait outcome, line mode, tick source and `.t` form, every lane width of the shifts and `CRCW`, the line coder's modes in both directions, the three outcomes of each compare and subtract, plus every instruction. A test fails if any is empty | `test/test.py` |
 | Protocol tests | Programs loaded over SPI, against device models | `test/test_protocols.py` |
+| Outside decoders | 34 programs on the RTL, judged by sigrok's unmodified protocol decoders, each with a damaged-recording control ([`sigrok.md`](sigrok.md)) | `test/sigrok/run.py` |
 | Interposing | Bit flip inside live UART, forced I2C NACK through the bridge | `test/test.py`, `test/test_protocols.py` |
 | Pass-through identity | Random traffic, including one-cycle pulses, through all pairs both ways. Output must equal input at exactly the latency in the spec (3 cycles, or 2 on a fast line) | `test/test.py` |
 | Capture | Edges reconstructed to the cycle, ring mode, triggers, gaps across repeat entries | `test/test_capture.py` |
@@ -77,6 +78,7 @@ Real problems, and which check found them. This is the best evidence that the ch
 | Capture post-trigger count wrong in both RTL and model. A differential can't see an error both share | Directed capture test | Fixed in both |
 | Assembler moved labels when `ldi` needed two words, so jumps went wrong | Firmware tests | Fixed, with a guard that raises if labels move |
 | Mutants survived for return addresses shared between contexts, and for capture repeat timing | Mutation testing | Directed test, and an exact gap check in place of a tolerance |
+| UART, WS2812, CAN and USB firmware sent a short first bit, and SPI gave its first data bit too little setup, if the word arrived while the program waited. The tests filled the FIFO first, so it never waited | sigrok's decoders (`sigrok.md`) | `tphase period` after the wait, and a test at 12 phases of the timer |
 | The I2C bridge gives a false clock when the target stretches SCL, which shifts the bytes. The existing stretching test passed because its controller paused when SCL fell again | Review by a separate AI agent, then RTL tests with strict controllers | Firmware that forwards SCL instead (`i2c_bridge_stretch.s`), with a control showing the hardware bridge fails. The RTL is frozen, so the limit stays documented |
 | Setup timing failed at the slow corner while the gds job was green | Reading the post-route STA report. The precheck doesn't flag it | Flow settings, and a CI job that fails on negative slack. A later tool update brought it back: see below |
 

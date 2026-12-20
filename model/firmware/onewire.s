@@ -13,7 +13,7 @@ rst:    dly     3999
         dly     70 * US
         probe   L             ; a device answers by pulling low
         jmp     hi, fail
-        delay   410 * US
+        delay   420 * US      ; 490 us after the reset pulse: 480 at least, and then 1 of recovery
         sri     CMD
         bci     8
 wr:     tstb

@@ -21,6 +21,8 @@ middle of a live connection between two chips** and alter the traffic as it pass
 - **Protocols:** 28 protocol families run on the same chip with only a program change. SpaceWire runs below its
   required rate, and 100BASE-TX's logic works but its speed is out of reach. 18 were tried in three blind
   trials, with no change to the chip during any of them.
+- **Outside check:** sigrok's decoders read 34 of the chip's programs correctly off the RTL's pins, 22 of them
+  protocols added for this ([`sigrok.md`](sigrok.md)).
 - **Timing:** it meets 50 MHz in the worst case with 0.30 ns to spare. The freeze build had 1.68 ns on the older
   tools ([`roadmap.md`](roadmap.md)).
 - **Not done:** nothing has been on a real chip or board.
@@ -248,13 +250,14 @@ versions Tiny Tapeout moved to in December; the RTL is the `v2.1-freeze` tag's).
 The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 
 1. **Now:** signoff: the trial suites on the final netlist, and a last look at every disabled check.
-2. **Alongside:** more protocols, judged by sigrok's decoders instead of our own.
+2. **Alongside:** SPI and CAN tampering next to the UART and I2C demos, a tutorial, and a short video from simulation.
 3. **January:** a final read-through, and submission by the 18th.
 
 ## Where to read more
 
 | File | What's in it |
 |---|---|
+| [`sigrok.md`](sigrok.md) | Protocols checked by sigrok's decoders, and what that found |
 | [`architecture.md`](architecture.md) | The full spec, including the ISA and the opcode map |
 | [`adaptability.md`](adaptability.md) | The blind protocol trial: results, gaps found, and bugs |
 | [`roadmap.md`](roadmap.md) | The review of every decision, and the plan to submission |
