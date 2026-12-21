@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="262" viewBox="0 0 960 262" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="262" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">SPI man-in-the-middle: spi_mitm.s passes everything between a controller on A and a target on B, but a read of register 3 gets 0x55; the target answered 0x19 and saw nothing odd</text>
+<line x1="118" y1="26" x2="118" y2="216" stroke="#d8dee4"/>
+<line x1="314.2" y1="26" x2="314.2" y2="216" stroke="#d8dee4"/>
+<line x1="510.4" y1="26" x2="510.4" y2="216" stroke="#d8dee4"/>
+<line x1="706.6" y1="26" x2="706.6" y2="216" stroke="#d8dee4"/>
+<line x1="902.8" y1="26" x2="902.8" y2="216" stroke="#d8dee4"/>
+<rect x="422.1" y="109" width="73.6" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="422.1" y="139" width="73.6" height="22" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="814.5" y="109" width="73.6" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="814.5" y="139" width="73.6" height="22" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="43" text-anchor="end" font-size="12" font-weight="600">A: SCK</text>
+<text x="110" y="55" text-anchor="end" font-size="10" fill="#59636e">line 0, from the controller</text>
+<path d="M118 46H147.4V30H152.3V46H157.2V30H162.1V46H167V30H172V46H176.9V30H181.8V46H186.7V30H191.6V46H196.5V30H201.4V46H206.3V30H211.2V46H216.1V30H221V46H225.9V30H230.8V46H235.7V30H240.6V46H245.5V30H250.4V46H255.3V30H260.2V46H265.1V30H270V46H275V30H279.9V46H284.8V30H289.7V46H294.6V30H299.5V46H343.6V30H348.5V46H353.4V30H358.3V46H363.2V30H368.1V46H373V30H378V46H382.9V30H387.8V46H392.7V30H397.6V46H402.5V30H407.4V46H412.3V30H417.2V46H422.1V30H427V46H431.9V30H436.8V46H441.7V30H446.6V46H451.5V30H456.4V46H461.3V30H466.2V46H471.1V30H476V46H481V30H485.9V46H490.8V30H495.7V46H539.8V30H544.7V46H549.6V30H554.5V46H559.4V30H564.3V46H569.2V30H574.1V46H579V30H584V46H588.9V30H593.8V46H598.7V30H603.6V46H608.5V30H613.4V46H618.3V30H623.2V46H628.1V30H633V46H637.9V30H642.8V46H647.7V30H652.6V46H657.5V30H662.4V46H667.3V30H672.2V46H677.1V30H682V46H687V30H691.9V46H736V30H740.9V46H745.8V30H750.7V46H755.6V30H760.5V46H765.4V30H770.3V46H775.2V30H780.1V46H785V30H790V46H794.9V30H799.8V46H804.7V30H809.6V46H814.5V30H819.4V46H824.3V30H829.2V46H834.1V30H839V46H843.9V30H848.8V46H853.7V30H858.6V46H863.5V30H868.4V46H873.3V30H878.2V46H883.1V30H888V46H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="73" text-anchor="end" font-size="12" font-weight="600">A: MOSI</text>
+<text x="110" y="85" text-anchor="end" font-size="10" fill="#59636e">line 2</text>
+<path d="M118 60H152.3V76H191.6V60H201.4V76H338.7V60H348.5V76H397.6V60H417.2V76H593.8V60H613.4V76H633V60H652.6V76H731.1V60H740.9V76H790V60H809.6V76H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="103" text-anchor="end" font-size="12" font-weight="600">A sends</text>
+<rect x="147.4" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="184.2" y="104" text-anchor="middle" font-size="11">0x84</text>
+<rect x="225.9" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="262.7" y="104" text-anchor="middle" font-size="11">0x00</text>
+<rect x="343.6" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="380.4" y="104" text-anchor="middle" font-size="11">0x83</text>
+<rect x="422.1" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="458.9" y="104" text-anchor="middle" font-size="11">0x00</text>
+<rect x="539.8" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="576.6" y="104" text-anchor="middle" font-size="11">0x03</text>
+<rect x="618.3" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="655.1" y="104" text-anchor="middle" font-size="11">0x30</text>
+<rect x="736" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="772.8" y="104" text-anchor="middle" font-size="11">0x83</text>
+<rect x="814.5" y="92" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="851.3" y="104" text-anchor="middle" font-size="11">0x00</text>
+<text x="110" y="125" text-anchor="end" font-size="12" font-weight="600">A: MISO</text>
+<text x="110" y="137" text-anchor="end" font-size="10" fill="#59636e">line 3, what the controller reads</text>
+<path d="M118 112H242V128H271.4V112H291V128H300.8V112H418.2V128H427.8V112H437.6V128H447.4V112H457.2V128H467V112H476.8V128H486.6V112H810.6V128H820.2V112H830V128H839.8V112H849.6V128H859.4V112H869.2V128H879V112H888.8V128H889.4V112H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="155" text-anchor="end" font-size="12" font-weight="600">A reads</text>
+<rect x="147.4" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="184.2" y="156" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="225.9" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="262.7" y="156" text-anchor="middle" font-size="11">0xC6</text>
+<rect x="343.6" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="380.4" y="156" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="422.1" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="458.9" y="156" text-anchor="middle" font-size="11">0x55</text>
+<rect x="539.8" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="576.6" y="156" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="618.3" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="655.1" y="156" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="736" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="772.8" y="156" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="814.5" y="144" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="851.3" y="156" text-anchor="middle" font-size="11">0x55</text>
+<text x="110" y="177" text-anchor="end" font-size="12" font-weight="600">B: MISO</text>
+<text x="110" y="189" text-anchor="end" font-size="10" fill="#59636e">line 7, from the target</text>
+<path d="M118 164H241.4V180H270.8V164H290.5V180H300.3V164H418V180H447.4V164H467V180H486.6V164H810.4V180H830V164H849.6V180H888.8V164H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="207" text-anchor="end" font-size="12" font-weight="600">B answers</text>
+<rect x="148" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="184.8" y="208" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="226.5" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="263.3" y="208" text-anchor="middle" font-size="11">0xC6</text>
+<rect x="344.2" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="381" y="208" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="422.7" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="459.5" y="208" text-anchor="middle" font-size="11">0x19</text>
+<rect x="540.4" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="577.2" y="208" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="618.9" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="655.7" y="208" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="736.6" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="773.4" y="208" text-anchor="middle" font-size="11">0xFF</text>
+<rect x="815.1" y="196" width="73.6" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="851.9" y="208" text-anchor="middle" font-size="11">0x30</text>
+<text x="422.1" y="228" text-anchor="start" font-size="11" font-weight="600" fill="#7d4e00">forged</text>
+<line x1="118" y1="232" x2="942" y2="232" stroke="#8c959f"/>
+<line x1="118" y1="232" x2="118" y2="236" stroke="#8c959f"/>
+<text x="118" y="247" text-anchor="middle" font-size="10" fill="#59636e">0</text>
+<line x1="314.2" y1="232" x2="314.2" y2="236" stroke="#8c959f"/>
+<text x="314.2" y="247" text-anchor="middle" font-size="10" fill="#59636e">20</text>
+<line x1="510.4" y1="232" x2="510.4" y2="236" stroke="#8c959f"/>
+<text x="510.4" y="247" text-anchor="middle" font-size="10" fill="#59636e">40</text>
+<line x1="706.6" y1="232" x2="706.6" y2="236" stroke="#8c959f"/>
+<text x="706.6" y="247" text-anchor="middle" font-size="10" fill="#59636e">60</text>
+<line x1="902.8" y1="232" x2="902.8" y2="236" stroke="#8c959f"/>
+<text x="902.8" y="247" text-anchor="middle" font-size="10" fill="#59636e">80</text>
+<text x="110" y="247" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

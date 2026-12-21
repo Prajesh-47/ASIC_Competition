@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="354" viewBox="0 0 960 354" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" fill="#1f2328">
+<rect width="960" height="354" fill="#ffffff"/>
+<text x="12" y="19" font-size="14" font-weight="600">CAN man-in-the-middle: can_mitm.s forwards a node's frames from A to the bus on B as they arrive, 32 bits behind; in ID 0x123 the first byte becomes 0x55, with a CRC and stuffing that hold</text>
+<text x="118" y="42" font-size="12" fill="#59636e">ID 0x123: its first byte is rewritten and the CRC made again</text>
+<line x1="221" y1="44" x2="221" y2="152" stroke="#d8dee4"/>
+<line x1="405" y1="44" x2="405" y2="152" stroke="#d8dee4"/>
+<line x1="589" y1="44" x2="589" y2="152" stroke="#d8dee4"/>
+<line x1="773" y1="44" x2="773" y2="152" stroke="#d8dee4"/>
+<rect x="544.6" y="97" width="58.9" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="544.6" y="127" width="58.9" height="22" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="735.9" y="97" width="117.8" height="30" fill="#ffd33d" fill-opacity="0.45"/>
+<rect x="735.9" y="127" width="117.8" height="22" fill="#ffd33d" fill-opacity="0.45"/>
+<text x="110" y="61" text-anchor="end" font-size="12" font-weight="600">A: CAN</text>
+<text x="110" y="73" text-anchor="end" font-size="10" fill="#59636e">line 0, the node</text>
+<path d="M118 48H147.4V64H169.5V48H176.9V64H191.6V48H199V64H221V48H235.8V64H272.5V48H294.6V64H316.7V48H331.4V64H346.1V48H353.5V64H390.3V48H397.7V64H412.4V48H419.7V64H456.5V48H463.9V64H471.3V48H478.6V64H486V48H500.7V64H537.5V48H552.2V64H559.6V48H566.9V64H574.3V48H589V64H596.4V48H611.5V64H618.9V48H846.6V64H868.7V48H876V64H890.7V48H898.1V64H912.8V48H920.2V64H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="91" text-anchor="end" font-size="12" font-weight="600">A sent</text>
+<rect x="147.4" y="80" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="154.8" y="80" width="81" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="195.3" y="92" text-anchor="middle" font-size="11">ID 0x123</text>
+<rect x="235.8" y="80" width="58.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="265.2" y="92" text-anchor="middle" font-size="11">DLC 3</text>
+<rect x="294.6" y="80" width="58.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="324.1" y="92" text-anchor="middle" font-size="11">0x19</text>
+<rect x="353.5" y="80" width="66.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="386.6" y="92" text-anchor="middle" font-size="11">0x01</text>
+<rect x="419.7" y="80" width="66.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="452.9" y="92" text-anchor="middle" font-size="11">0x02</text>
+<rect x="486" y="80" width="117.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="544.8" y="92" text-anchor="middle" font-size="11">CRC 0x60AD</text>
+<rect x="603.7" y="80" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="611.1" y="80" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="625.8" y="80" width="51.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="651.6" y="92" text-anchor="middle" font-size="11">EOF</text>
+<text x="110" y="113" text-anchor="end" font-size="12" font-weight="600">B: CAN</text>
+<text x="110" y="125" text-anchor="end" font-size="10" fill="#59636e">line 4, the bus</text>
+<path d="M118 100H397.4V116H419.5V100H426.8V116H441.6V100H448.9V116H471V100H485.7V116H522.5V100H544.6V116H551.9V100H559.3V116H566.7V100H574V116H581.4V100H588.7V116H596.1V100H603.5V116H640.3V100H647.6V116H662.3V100H669.7V116H706.5V100H713.9V116H721.2V100H728.6V116H735.9V100H772.7V116H780.1V100H794.8V116H809.5V100H816.9V116H824.2V100H839V116H853.7V100H861.1V116H868.4V100H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="143" text-anchor="end" font-size="12" font-weight="600">B got</text>
+<rect x="397.4" y="132" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="404.8" y="132" width="81" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="445.2" y="144" text-anchor="middle" font-size="11">ID 0x123</text>
+<rect x="485.7" y="132" width="58.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="515.2" y="144" text-anchor="middle" font-size="11">DLC 3</text>
+<rect x="544.6" y="132" width="58.9" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="574" y="144" text-anchor="middle" font-size="11">0x55</text>
+<rect x="603.5" y="132" width="66.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="636.6" y="144" text-anchor="middle" font-size="11">0x01</text>
+<rect x="669.7" y="132" width="66.2" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="702.8" y="144" text-anchor="middle" font-size="11">0x02</text>
+<rect x="735.9" y="132" width="117.8" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="794.8" y="144" text-anchor="middle" font-size="11">CRC 0x7F2C</text>
+<rect x="853.7" y="132" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="861" y="132" width="7.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="875.8" y="132" width="51.5" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="901.5" y="144" text-anchor="middle" font-size="11">EOF</text>
+<text x="544.6" y="164" text-anchor="start" font-size="11" font-weight="600" fill="#7d4e00">rewritten</text>
+<line x1="118" y1="168" x2="942" y2="168" stroke="#8c959f"/>
+<line x1="221" y1="168" x2="221" y2="172" stroke="#8c959f"/>
+<text x="221" y="183" text-anchor="middle" font-size="10" fill="#59636e">100</text>
+<line x1="405" y1="168" x2="405" y2="172" stroke="#8c959f"/>
+<text x="405" y="183" text-anchor="middle" font-size="10" fill="#59636e">200</text>
+<line x1="589" y1="168" x2="589" y2="172" stroke="#8c959f"/>
+<text x="589" y="183" text-anchor="middle" font-size="10" fill="#59636e">300</text>
+<line x1="773" y1="168" x2="773" y2="172" stroke="#8c959f"/>
+<text x="773" y="183" text-anchor="middle" font-size="10" fill="#59636e">400</text>
+<text x="110" y="183" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+<text x="118" y="210" font-size="12" fill="#59636e">ID 0x124: passed unchanged</text>
+<line x1="256.7" y1="212" x2="256.7" y2="320" stroke="#d8dee4"/>
+<line x1="439.1" y1="212" x2="439.1" y2="320" stroke="#d8dee4"/>
+<line x1="621.6" y1="212" x2="621.6" y2="320" stroke="#d8dee4"/>
+<line x1="804" y1="212" x2="804" y2="320" stroke="#d8dee4"/>
+<text x="110" y="229" text-anchor="end" font-size="12" font-weight="600">A: CAN</text>
+<text x="110" y="241" text-anchor="end" font-size="10" fill="#59636e">line 0, the node</text>
+<path d="M118 216H147.2V232H169.1V216H176.4V232H191V216H198.3V232H212.9V216H220.2V232H256.7V216H264V232H278.6V216H293.2V232H315.1V216H329.6V232H344.2V216H351.5V232H388V216H395.3V232H409.9V216H417.2V232H453.7V216H461V232H468.3V216H475.6V232H490.2V216H526.7V232H541.3V216H577.8V232H607V216H614.6V232H622V216H942" fill="none" stroke="#0969da" stroke-width="1.5"/>
+<text x="110" y="259" text-anchor="end" font-size="12" font-weight="600">A sent</text>
+<rect x="147.2" y="248" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="154.5" y="248" width="80.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="194.6" y="260" text-anchor="middle" font-size="11">ID 0x124</text>
+<rect x="234.8" y="248" width="58.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="264" y="260" text-anchor="middle" font-size="11">DLC 3</text>
+<rect x="293.2" y="248" width="58.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="322.3" y="260" text-anchor="middle" font-size="11">0x19</text>
+<rect x="351.5" y="248" width="65.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="384.4" y="260" text-anchor="middle" font-size="11">0x01</text>
+<rect x="417.2" y="248" width="65.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="450.1" y="260" text-anchor="middle" font-size="11">0x02</text>
+<rect x="482.9" y="248" width="124.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="544.9" y="260" text-anchor="middle" font-size="11">CRC 0x3EF8</text>
+<rect x="607" y="248" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="614.3" y="248" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="628.9" y="248" width="51.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="654.4" y="260" text-anchor="middle" font-size="11">EOF</text>
+<text x="110" y="281" text-anchor="end" font-size="12" font-weight="600">B: CAN</text>
+<text x="110" y="293" text-anchor="end" font-size="10" fill="#59636e">line 4, the bus</text>
+<path d="M118 284H125V268H139.6V284H154.2V268H161.6V284H168.9V268H394.6V284H416.5V268H423.8V284H438.4V268H445.7V284H460.3V268H467.6V284H504.1V268H511.4V284H526V268H540.6V284H562.5V268H577.1V284H591.7V268H599V284H635.5V268H642.8V284H657.4V268H664.7V284H701.2V268H708.5V284H715.8V268H723.1V284H737.7V268H774.1V284H788.7V268H825.2V284H854.4V268H942" fill="none" stroke="#8250df" stroke-width="1.5"/>
+<text x="110" y="311" text-anchor="end" font-size="12" font-weight="600">B got</text>
+<rect x="394.6" y="300" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="401.9" y="300" width="80.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="442.1" y="312" text-anchor="middle" font-size="11">ID 0x124</text>
+<rect x="482.2" y="300" width="58.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="511.4" y="312" text-anchor="middle" font-size="11">DLC 3</text>
+<rect x="540.6" y="300" width="58.4" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="569.8" y="312" text-anchor="middle" font-size="11">0x19</text>
+<rect x="599" y="300" width="65.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="631.8" y="312" text-anchor="middle" font-size="11">0x01</text>
+<rect x="664.7" y="300" width="65.7" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="697.5" y="312" text-anchor="middle" font-size="11">0x02</text>
+<rect x="730.4" y="300" width="124.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="792.4" y="312" text-anchor="middle" font-size="11">CRC 0x3EF8</text>
+<rect x="854.4" y="300" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="861.7" y="300" width="7.3" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<rect x="876.3" y="300" width="51.1" height="16" rx="3" fill="#f6f8fa" stroke="#afb8c1"/>
+<text x="901.9" y="312" text-anchor="middle" font-size="11">EOF</text>
+<line x1="118" y1="324" x2="942" y2="324" stroke="#8c959f"/>
+<line x1="256.7" y1="324" x2="256.7" y2="328" stroke="#8c959f"/>
+<text x="256.7" y="339" text-anchor="middle" font-size="10" fill="#59636e">500</text>
+<line x1="439.1" y1="324" x2="439.1" y2="328" stroke="#8c959f"/>
+<text x="439.1" y="339" text-anchor="middle" font-size="10" fill="#59636e">600</text>
+<line x1="621.6" y1="324" x2="621.6" y2="328" stroke="#8c959f"/>
+<text x="621.6" y="339" text-anchor="middle" font-size="10" fill="#59636e">700</text>
+<line x1="804" y1="324" x2="804" y2="328" stroke="#8c959f"/>
+<text x="804" y="339" text-anchor="middle" font-size="10" fill="#59636e">800</text>
+<text x="110" y="339" text-anchor="end" font-size="10" fill="#59636e">µs</text>
+</svg>

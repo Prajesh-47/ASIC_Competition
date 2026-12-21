@@ -39,7 +39,10 @@ runs 28 protocol families. SpaceWire runs below its required rate, and 100BASE-T
 
 Up to four protocols run at once, one per context, and contexts can feed each other, so the chip can bridge
 one protocol to another by itself. Inline, it passes I2C through an open-drain bridge (formally proven for
-specific rise and holdoff values), forces a NACK, and flips bits inside live UART traffic.
+specific rise and holdoff values), forces a NACK, and flips bits inside live UART traffic. It also tampers with
+traffic as a man in the middle: a forged sensor reading on UART with its check byte repaired, a forged SPI
+register value sent bit by bit as the controller clocks it, and CAN frames rewritten in flight with the CRC and
+stuff bits made again. All of these run on the RTL in [`test/test_demos.py`](test/test_demos.py).
 
 Nothing has been on silicon or a board, and pad numbers don't exist yet for CMOS5L. Results and what got in
 the way are in [`docs/adaptability.md`](docs/adaptability.md); the plan from here to submission is in

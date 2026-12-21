@@ -343,9 +343,11 @@ Host software (Python): assembler, loader, CLI (`python3 -m splice_host`: setup,
 
 Each runs with `python demo/run_demos.py` (golden model, standard library only) and on RTL with `make COCOTB_TEST_MODULES=test_demos`. Waveforms are in `demo/gallery/`, and every demo checks its own result.
 1. **UART man-in-the-middle** (`uart_mitm.s`): two contexts and a link; every sensor reading from A reaches B as 85 C, with the frame's check byte repaired so B can't tell.
-2. **I2C NACK injection** (`i2c_nack.s`): the controller on A sees ACK, ACK, NACK while the target on B ACKed all three.
-3. **Protocol bridge with no host** (`uart_i2c_bridge.s`): UART receive in one context feeds an I2C controller in another through a link FIFO; a NACK is reported to the host.
-4. **Capture to PulseView** (`spi_flash_capture.s`): an SPI flash read recorded by the capture unit and written to `demo/spi_flash_read.vcd`; SPI decoded from the capture alone matches the pins.
+2. **SPI register forgery** (`spi_mitm.s`): a controller reading register 3 through SPLICE gets 0x55, forged bit by bit on MISO as it clocks; the target answered its real value, and everything else passes through untouched.
+3. **CAN rewritten in flight** (`can_mitm.s`): a node's frames reach the bus 32 bits behind, with one ID's first byte changed and the CRC and stuffing made again; a broken frame leaves as an error flag.
+4. **I2C NACK injection** (`i2c_nack.s`): the controller on A sees ACK, ACK, NACK while the target on B ACKed all three.
+5. **Protocol bridge with no host** (`uart_i2c_bridge.s`): UART receive in one context feeds an I2C controller in another through a link FIFO; a NACK is reported to the host.
+6. **Capture to PulseView** (`spi_flash_capture.s`): an SPI flash read recorded by the capture unit and written to `demo/spi_flash_read.vcd`; SPI decoded from the capture alone matches the pins.
 
 ---
 

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The submission demos, one command each, on the golden model. Standard library only.
 
-    python demo/run_demos.py               # all four, about 10 s
+    python demo/run_demos.py               # all six, about 15 s
     python demo/run_demos.py uart_mitm     # one of them
     python demo/run_demos.py --list
 
@@ -21,6 +21,10 @@ import splicedemo  # noqa: E402
 DEMOS = {
     "uart_mitm": "UART man-in-the-middle: every sensor reading from chip A reaches chip B as 85 C, "
                  "with its check byte repaired so B accepts it",
+    "spi_mitm": "SPI man-in-the-middle: the controller reads register 3 and gets 0x55; the target answered 0x19, "
+                "and everything else passes untouched",
+    "can_mitm": "CAN man-in-the-middle: a node's frames reach the bus 32 bits later, with ID 0x123's first byte "
+                "rewritten and its CRC and stuffing made again",
     "i2c_nack": "I2C fault injection: the controller sees a NACK on the 3rd byte, though the target ACKed it",
     "uart_i2c": "Protocol bridge: UART bytes in context 0 become I2C writes in context 1, through a link "
                 "FIFO, with no host",

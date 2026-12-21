@@ -250,7 +250,8 @@ versions Tiny Tapeout moved to in December; the RTL is the `v2.1-freeze` tag's).
 The full plan, with dates, is in [`roadmap.md`](roadmap.md). In short:
 
 1. **Now:** signoff: the trial suites on the final netlist, and a last look at every disabled check.
-2. **Alongside:** SPI and CAN tampering next to the UART and I2C demos, a tutorial, and a short video from simulation.
+2. **Alongside:** a tutorial and a short video from simulation. SPI and CAN tampering now sit next to the UART
+   and I2C demos (`spi_mitm.s`, `can_mitm.s`).
 3. **January:** a final read-through, and submission by the 18th.
 
 ## Where to read more

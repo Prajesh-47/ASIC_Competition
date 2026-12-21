@@ -254,6 +254,37 @@ class CanAck:
         return 0
 
 
+class CanReceiver:
+    """A CAN node that ACKs every frame it hears: it samples mid-bit from each SOF, drops stuff bits, reads the
+    DLC, and pulls the bit after the CRC delimiter dominant. A new SOF needs 7 recessive bits first."""
+    def __init__(self, line, bit):
+        self.line, self.bit = line, bit
+        self.sof, self.quiet, self.bits, self.run, self.last, self.ack_at = None, 0, [], 0, None, None
+
+    def low(self, t, lv):
+        v = lv[self.line]
+        if self.sof is None:
+            if not v and self.quiet >= 7 * self.bit:
+                self.sof, self.bits, self.run, self.last, self.ack_at = t, [], 0, None, None
+            self.quiet = self.quiet + 1 if v else 0
+        elif self.ack_at is None and (t - self.sof) % self.bit == self.bit // 2:
+            if self.run == 5:
+                self.run, self.last = 1, v
+            else:
+                self.run, self.last = (self.run + 1 if v == self.last else 1), v
+                self.bits.append(v)
+                n = len(self.bits)
+                need = 19 + 8 * min(int("".join(map(str, self.bits[15:19])), 2), 8) + 15 if n >= 19 else 999
+                if n == need:
+                    self.ack_at = t - self.bit // 2 + 2 * self.bit  # after the delimiter
+        if self.ack_at is not None:
+            if self.ack_at <= t < self.ack_at + self.bit:
+                return 1 << self.line
+            if t >= self.ack_at + self.bit:
+                self.sof, self.quiet = None, 0
+        return 0
+
+
 class DaliGear:
     """Answers a forward frame (start bit and 16 bits, Manchester at 2 Te a bit) with a backward frame: start
     bit and 8 bits, MSB first, a 1 low then high. The reply starts `delay` cycles after the last forward bit."""
@@ -986,6 +1017,129 @@ def _uart_mitm(prog, cycles):
                           str(b_got)),
                    _check("mitm sequence kept", [s for s, _, _ in b_got] == [s for s, _, _ in a_got], str(b_got)),
                    _check("mitm no host", not r.popped, str(r.popped))])
+
+
+class SpiRegisters:
+    """Mode 0 target with registers: the first byte is the command (top bit 1 = read, low 7 bits the register),
+    then MISO gives that register and the ones after it, each bit out on the SCK fall before the rise that
+    samples it. Writes store the next byte. It records every transfer as it saw it."""
+    def __init__(self, sck, cs, mosi, miso, regs):
+        self.sck, self.cs, self.mosi, self.miso, self.regs = sck, cs, mosi, miso, dict(regs)
+        self.ps, self.pcs, self.bits, self.v, self.seen = 0, 1, [], 1, []
+
+    def low(self, t, lv):
+        sck, cs = lv[self.sck], lv[self.cs]
+        if self.pcs and not cs:
+            self.bits, self.v = [], 1
+        elif not self.pcs and cs and self.bits:
+            got = [int("".join(map(str, self.bits[i:i + 8])), 2) for i in range(0, len(self.bits) - 7, 8)]
+            self.seen.append(got)
+            if len(got) > 1 and not got[0] & 0x80:
+                self.regs[got[0]] = got[1]
+        elif not cs and sck and not self.ps:
+            self.bits.append(lv[self.mosi])
+        elif not cs and self.ps and not sck and len(self.bits) >= 8:
+            n = len(self.bits)
+            cmd = int("".join(map(str, self.bits[:8])), 2)
+            value = self.regs.get((cmd & 0x7F) + n // 8 - 1, 0xEE) if cmd & 0x80 else 0xFF
+            self.v = (value >> (7 - n % 8)) & 1
+        self.ps, self.pcs = sck, cs
+        return 0 if (cs or self.v) else 1 << self.miso
+
+
+def spi_controller(sck, cs, mosi, transfers, half, start):
+    """Waves for a mode 0 controller: each transfer is a list of bytes, MSB first, with CS low around it."""
+    w_sck, w_cs, w_mosi, t = [], [], [], start
+    for data in transfers:
+        w_cs.append((t, 0))
+        t += 2 * half
+        for byte in data:
+            for k in range(7, -1, -1):
+                w_mosi.append((t - half, (byte >> k) & 1))
+                w_sck += [(t, 1), (t + half, 0)]
+                t += 2 * half
+        w_cs.append((t + half, 1))
+        t += 6 * half
+    w_sck.insert(0, (0, 0))
+    return [Wave(sck, w_sck), Wave(cs, w_cs), Wave(mosi, w_mosi)], t
+
+
+@scenario("spi_mitm", "Inline: forge an SPI register", "spi_mitm.s", 2600, inline=True)
+def _spi_mitm(prog, cycles):
+    half, forged = 25, 0x55
+    regs = {3: 0x19, 4: 0xC6}  # register 3: 25 C
+    transfers = [[0x84, 0], [0x83, 0], [0x03, 0x30], [0x83, 0]]
+    wires, end = spi_controller(0, 1, 2, transfers, half, 100)
+    tgt = SpiRegisters(4, 5, 6, 7, regs)
+    r = simulate(prog, max(cycles, end + 100), devices=wires + [tgt])
+    a = spi_decode(r.line(0), r.line(1), r.line(2), r.line(3))
+    b = spi_decode(r.line(4), r.line(5), r.line(6), r.line(7))
+
+    def lab(dec, which):
+        return [(t0, t1, f"0x{v[which]:02X}") for t0, t1, *v in dec]
+    rows = [Track("A: SCK", r.line(0), note="line 0, from the controller"), Track("A: MOSI", r.line(2), note="line 2"),
+            Labels("A sends", lab(a, 0)), Track("A: MISO", r.line(3), note="line 3, what the controller reads"),
+            Labels("A reads", lab(a, 1)),
+            Track("B: MISO", r.line(7), color="b", note="line 7, from the target"), Labels("B answers", lab(b, 1))]
+    hls = [Highlight(t0, t1, "forged" if k == 3 else "", rows=(3, 4))
+           for k, (t0, t1, o, i) in enumerate(a) if k in (3, 7)]
+    a_read = [i for _, _, o, i in a][1::2]
+    b_read = [i for _, _, o, i in b][1::2]
+    cap = (f"SPI man-in-the-middle: spi_mitm.s passes everything between a controller on A and a target on B, but "
+           f"a read of register 3 gets 0x{forged:02X}; the target answered 0x19 and saw nothing odd")
+    return Figure(cap, [Panel(0, end + 100, rows, hls)],
+                  [_check("spi mitm target saw every command", tgt.seen == transfers, str(tgt.seen)),
+                   _check("spi mitm controller reads", a_read == [0xC6, forged, 0xFF, forged], str(a_read)),
+                   _check("spi mitm target answered", b_read == [0xC6, 0x19, 0xFF, 0x30], str(b_read))])
+
+
+def _from(changes, t0):
+    """The changes from t0 on, starting at the level there."""
+    return [(t0, level_at(changes, t0))] + [(t, v) for t, v in changes if t > t0]
+
+
+@scenario("can_mitm", "Inline: rewrite a CAN frame", "can_mitm.s", 52000, inline=True)
+def _can_mitm(prog, cycles):
+    bit, forged = 200, 0x55
+    frames = [(0x123, [25, 1, 2]), (0x124, [25, 1, 2])]
+    sched, t, starts = [], 15 * bit, []
+    for ident, data in frames:
+        bits = can_frame(ident, data)
+        crc = crc15(bits)
+        wire, _ = stuff(bits + [(crc >> (14 - k)) & 1 for k in range(15)])
+        starts.append(t)
+        for b in wire + [1, 1, 1]:  # the ACK slot is left recessive: SPLICE ACKs the node
+            sched.append((t, b))
+            t += bit
+        t += 30 * bit
+    r = simulate(prog, cycles, devices=[Wave(0, sched), CanReceiver(4, bit)],
+                 routes=[(0, 0, 1), (1, 1, 0)], odrain=1)
+    b_line = r.line(4)
+    sofs = [t for k, (t, v) in enumerate(b_line) if not v and k and t - b_line[k - 1][0] >= 7 * bit]  # after idle
+    panels, got = [], []
+    for k, s in enumerate(starts):
+        b0 = next(x for x in sofs if x > s)
+        fa, sa, ok_a, da = can_decode(_from(r.line(0), s - bit), bit)
+        fb, sb, ok_b, db = can_decode(_from(r.line(4), b0 - bit), bit)
+        got.append((da, ok_a, db, ok_b))
+        end = max(f[1] for f in fb) if fb else b0
+        rows = [Track("A: CAN", r.line(0), note="line 0, the node"), Labels("A sent", fa),
+                Track("B: CAN", r.line(4), color="b", note="line 4, the bus"), Labels("B got", fb)]
+        hls = [Highlight(f[0], f[1], "rewritten" if f is fb[3] else "", rows=(2, 3))
+               for f in fb[3:4] + [x for x in fb if x[2].startswith("CRC")] if frames[k][0] == 0x123]
+        title = f"ID 0x{frames[k][0]:03X}: " + ("its first byte is rewritten and the CRC made again"
+                                               if frames[k][0] == 0x123 else "passed unchanged")
+        panels.append(Panel(s - 4 * bit, end + 2 * bit, rows, hls, title=title))
+    want = [([forged, 1, 2], True), ([25, 1, 2], True)]
+    cap = (f"CAN man-in-the-middle: can_mitm.s forwards a node's frames from A to the bus on B as they arrive, "
+           f"32 bits behind; in ID 0x123 the first byte becomes 0x{forged:02X}, with a CRC and stuffing that hold")
+    return Figure(cap, panels,
+                  [_check("can mitm A frames good", all(ok and d == frames[k][1] for k, (d, ok, _, _) in
+                                                       enumerate(got)), str(got)),
+                   _check("can mitm B frames", [(db, ok) for _, _, db, ok in got] == want, str(got)),
+                   _check("can mitm node ACKed", all(any(f[2] == "ACK" for f in can_decode(_from(r.line(0), s - bit),
+                                                                                         bit)[0]) for s in starts),
+                          "")])
 
 
 def sensor_frames(readings, hdr=0xAA):

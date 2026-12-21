@@ -6,7 +6,7 @@ on every pin, every cycle), against small device models written from each protoc
 
 | Path | Contents |
 |---|---|
-| `run_demos.py` | The four submission demos below, one command, every check printed |
+| `run_demos.py` | The six submission demos below, one command, every check printed |
 | `gallery.py` | Writes the timing diagrams below into `gallery/` |
 | `spi_flash_read.vcd` | Capture memory from the capture demo, as VCD: open it in PulseView or GTKWave |
 | `splicedemo.py` | The scenarios: device models, decoders and checks. Imports the model; changes nothing in it |
@@ -16,7 +16,7 @@ on every pin, every cycle), against small device models written from each protoc
 ## Submission demos
 
 ```sh
-python demo/run_demos.py            # all four, about 10 s; exits 1 if any check fails
+python demo/run_demos.py            # all six, about 15 s; exits 1 if any check fails
 python demo/run_demos.py uart_mitm  # one of them
 python demo/run_demos.py --list
 ```
@@ -24,6 +24,8 @@ python demo/run_demos.py --list
 | Demo | Firmware | What it shows |
 |---|---|---|
 | `uart_mitm` | `uart_mitm.s` | **Man in the middle.** A sensor on A sends 4-byte frames (header, sequence number, reading, XOR check). SPLICE receives each byte in context 0, and context 1 sends it on to B through link 0, replacing every reading with 85 C and XORing the check byte with the difference, so B's check still passes |
+| `spi_mitm` | `spi_mitm.s` | **Forged SPI register.** A controller on A reads registers from a target on B. SPLICE reads each command as it passes; for a read of register 3 it takes over MISO for one byte and sends 0x55, changing it on SCK falls as the target would. The target answers 0x19 and saw every command as sent. Other reads, writes and the bytes after the forged one pass through, 3 cycles late |
+| `can_mitm` | `can_mitm.s` | **CAN rewritten in flight.** The wire from a node to the bus is cut and SPLICE joins the ends. Context 0 receives from the node and ACKs it; context 1 starts sending on the bus 32 bits later, before the node's frame has ended. In ID 0x123 the first data byte becomes 0x55, and the CRC and stuff bits are made again, so the bus gets a valid frame. A frame that arrives broken leaves as an error flag, never as a valid frame |
 | `i2c_nack` | `i2c_nack.s` | **Fault injection.** The controller on A writes three bytes to a target on B; SPLICE hides the 3rd ACK, so the controller sees a NACK while the target saw nothing odd |
 | `uart_i2c` | `uart_i2c_bridge.s` | **Protocol bridge, no host.** UART bytes received in context 0 cross link 0 to an I2C controller in context 1, which writes each to the target at 0x20. The UART is faster, so bytes wait in the link. A NACK sends the byte to the host instead |
 | `spi_capture` | `spi_flash_capture.s` | **Capture to PulseView.** An SPI flash READ with `CAPON` and `CAPOFF` around it. Capture memory is read from the model and written as `spi_flash_read.vcd` by `host/splice_host/capture.py`, the converter the host CLI uses; the scenario reads the VCD back, and the capture alone decodes to the command, the address and "SPLICE" |
@@ -40,7 +42,7 @@ Every diagram is generated. Each scenario also decodes the lines back and checks
 sent (the bytes, the CRC, the ACKs); `gallery.py` exits 1 if any check fails.
 
 ```sh
-python demo/gallery.py              # all 17, a minute or more: NEC and DALI are long frames
+python demo/gallery.py              # all 19, a minute or more: NEC and DALI are long frames
 python demo/gallery.py can i2c_nack # some of them
 python demo/gallery.py --list
 ```
@@ -67,6 +69,16 @@ ignores it.
 Store and forward instead: B gets each byte a frame after A sent it, rewritten where the program says.
 
 ![uart_mitm](gallery/uart_mitm.svg)
+
+Inside a byte: SPI is forged bit by bit as the controller clocks it, so the forged byte arrives when the real one
+would have.
+
+![spi_mitm](gallery/spi_mitm.svg)
+
+Cut-through: CAN can't be altered in place, because the CRC covers the byte that changed, so SPLICE receives and
+sends at once, 32 bits apart, working out the new CRC as it goes.
+
+![can_mitm](gallery/can_mitm.svg)
 
 ### Protocols
 
@@ -121,6 +133,8 @@ Store and forward instead: B gets each byte a frame after A sent it, rewritten w
 | `i2c_bridge` | `i2c_bridge.s` | Controller on A writes 0x10, 0xA5 to a target on B; every ACK must reach A |
 | `i2c_nack` | `i2c_nack.s` | The same, and A must see ACK, ACK, NACK while B's target ACKed all three |
 | `uart_mitm` | `uart_mitm.s` | A sensor sends 3 frames (25, 26, 27 C); B must get every reading as 85 C with a passing check byte, sequence numbers kept, and nothing at the host |
+| `spi_mitm` | `spi_mitm.s` | Four transfers: reads of registers 4 and 3, a write, a read of 3. A must read 0xC6, 0x55, -, 0x55; the target must have seen all four commands and answered 0xC6, 0x19, -, 0x30 |
+| `can_mitm` | `can_mitm.s` | Frames with IDs 0x123 and 0x124, data 25, 1, 2. On B, a separate decoder must find a good CRC in both, 0x55 in place of 25 only in 0x123's, and the node on A must be ACKed |
 | `uart_i2c` | `uart_i2c_bridge.s` | "Hi!" at 115200 baud on line 0; an I2C target at 0x20 must get each byte in its own ACKed write, and the host nothing |
 | `spi_capture` | `spi_flash_capture.s` | A flash model holds "SPLICE" at 0x000100; the host must get it, the capture's edges must match the pins, and the VCD must read back to the same edges |
 

@@ -112,6 +112,11 @@ netlist, 79 passed and 1 skipped there by design). Setup slack is 0.304 ns at th
 hold 0.202 ns. Slew, capacitance, DRC, LVS and the power grid are clean. Left for signoff: the trial suites on this
 netlist (`gl_trials`), and pinning the action version that is submitted, so it can't move again before January 18.
 
+**Status, 2026-12-21:** sigrok's own decoders now judge 34 programs on the RTL (`sigrok.md`), and two more
+tampering demos sit beside the UART and I2C ones: an SPI register forged as the controller clocks it, and CAN
+frames rewritten in flight with a new CRC (`demo/run_demos.py`, six demos; `test/test_demos.py` on the RTL). Five
+trial suites ran into GitHub's 6-hour job limit at gate level, so `gl_trials` now runs one test per job.
+
 | Week | Dates | Work | Done when |
 |---|---|---|---|
 | 1 | Nov 14-22 | Merge v2 to `main`. Adopt the mirrored macros, the hold margin and the coder's receive side. v2.1 branches for the gaps above | `main` is the chip the docs describe; setup slack at least 1 ns and hold at least 0.15 ns |
