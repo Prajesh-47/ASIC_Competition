@@ -274,3 +274,26 @@ def test_code_biphase():
         except Exception:
             continue
         raise AssertionError(bad)
+
+
+def test_slips_get_messages_that_say_what_is_wrong():
+    """Each of these once assembled silently, or failed with a Python error instead of a message."""
+    cases = {"pull 8": "pull takes no operands", "halt 5": "halt takes no operands",
+             "pullw 8 dly=3": "pullw doesn't take dly=", "jmp 0 side=1": "jmp doesn't take side=",
+             "set 0 1": "set takes 2 operands, separated by commas", "set 12, 1": "line 12 doesn't exist",
+             "mode 14, pass": "line 14 doesn't exist", "wait 0": "wait takes 2 operands"}
+    for source, message in cases.items():
+        try:
+            assemble(source + "\n")
+        except AsmError as err:
+            assert message in str(err), (source, str(err))
+        else:
+            raise AssertionError(f"{source} assembled")
+    # Still fine: out 15 drops a bit, AUX lines take set, and nop and set take side= and dly=
+    assert len(assemble("side 3\nout 15\nset 8, 1 dly=2\nnop side=1\nin 15\n").words) == 5
+
+
+def test_a_tick_with_no_timer_warns():
+    assert any("waits forever" in w for w in assemble("set.t 0, 1\n").warnings)
+    assert not assemble("tset 100\nset.t 0, 1\n").warnings
+    assert not assemble("tsrc 0, rise\nin.t 1\n").warnings

@@ -92,8 +92,46 @@ def _delay_words(n):
     return out
 
 
+# How many comma-separated operands each instruction takes: (fewest, most)
+OPERANDS = {"LDI": (2, 2), "DELAY": (1, 1), "SET": (2, 2), "MODE": (2, 2), "OUT": (1, 1), "IN": (1, 1),
+            "OUTB": (2, 2), "INB": (2, 2), "JMP": (1, 2), "CALL": (1, 1), "DJNZ": (2, 2), "WAIT": (2, 2),
+            "TSET": (1, 1), "TSETR": (1, 1), "POLY": (1, 1), "CRC": (2, 3), "CRCW": (3, 3), "LANES": (1, 1),
+            "LDP": (2, 2), "JMPR": (1, 1), "TPHASE": (1, 1), "TSRC": (1, 2), "DLY": (1, 1), "DLYR": (1, 1),
+            "SRI": (1, 2), "ADD": (2, 2), "ADDR": (2, 2), "CMPI": (2, 2), "AND": (2, 2), "XOR": (2, 2),
+            "MOV": (2, 2), "CMPUI": (2, 2), "CMPK": (2, 2), "CMP": (2, 2), "CMPU": (2, 2), "SUB": (2, 2),
+            "TCAP": (1, 1), "BCI": (1, 1), "PULLW": (1, 1), "MSB": (1, 1), "PROBE": (1, 1), "SIDE": (1, 1),
+            "SHL": (1, 2), "SHR": (1, 2), "RAND": (1, 1), "NOP": (0, 0), "PUSHW": (0, 0)}
+LINES = 12  # L0-L7 the bus, L8-L11 AUX: AUX_IN when read, AUX_OUT when driven. 12-15 are nowhere
+
+
+def _plural(n):
+    return "no operands" if n == 0 else "1 operand" if n == 1 else f"{n} operands"
+
+
 def _translate(mnemonic, args, flags, named, names, labels, pc, final):
-    """Return a list of (op, fields). `final` is False on the sizing pass, when labels may be missing."""
+    """Return a list of (op, fields). `final` is False on the sizing pass, when labels may be missing.
+    Checks what the instruction accepts first, so a slip gets a message that says what went wrong."""
+    op = mnemonic.upper()
+    if op in TABLE and not TABLE[op][1] and op not in OPERANDS:
+        low = high = 0
+    else:
+        low, high = OPERANDS.get(op, (0, 99))
+    if not low <= len(args) <= high and op not in ("CODE", ".WORD"):
+        want = _plural(low) if low == high else f"{low} to {high} operands"
+        hint = ", separated by commas" if any(" " in a for a in args) else ""
+        raise AsmError(f"{mnemonic.lower()} takes {want}{hint}, got {len(args)}: {', '.join(args) or 'none'}")
+    out = _translate_ops(mnemonic, args, flags, named, names, labels, pc, final)
+    for name in named:
+        if name not in ("dly", "side") or not any(name in dict(TABLE[o][1]) for o, _ in out if o in TABLE):
+            raise AsmError(f"{mnemonic.lower()} doesn't take {name}=")
+    for o, fields in out:
+        # OUT and IN on 12-15 shift without touching a pin (out 15 drops a bit), but these can only be slips
+        if o in ("SET", "MODE", "WAIT", "TSRC") and final and fields["line"] >= LINES:
+            raise AsmError(f"line {fields['line']} doesn't exist: {o.lower()} needs 0-7 (the bus) or 8-11 (AUX)")
+    return out
+
+
+def _translate_ops(mnemonic, args, flags, named, names, labels, pc, final):
     op = mnemonic.upper()
     tick = 1 if flags.get("t") else 0
 
@@ -393,6 +431,15 @@ def assemble(source, defines=None):
                 a.split()[0].upper() in ("NRZI", "ONES", "EQUAL", "MAN", "BMC") for a in args):
             warnings.append(f"line {number}: {line}: diff does nothing without nrzi, stuffing or man; "
                             "for a plain complementary pair use side=")
+    # A .t waits for the context's next tick, and with no TSET or TSRC anywhere no tick ever comes: the
+    # context stops there with no sign of why. The host could set nothing else up, so this can't be meant
+    heads = [_parse(line)[0] for _, _, line, _ in listing]
+    if not any(h.split(".")[0].upper() in ("TSET", "TSETR", "TSRC") for h in heads):
+        first = next(((n, line) for _, _, line, n in listing if "t" in _parse(line)[1] or
+                      _parse(line)[0].upper() == "WAITT"), None)
+        if first:
+            warnings.append(f"line {first[0]}: {first[1]}: waits for a tick, but nothing sets the timer "
+                            "(tset or tsrc), so it waits forever")
     # CALL keeps one return address per context. A CALL between a routine's entry and its first RET
     # overwrites it, and the outer RET then returns into the inner caller. The check is by layout, not by
     # control flow, so it's a warning.
@@ -426,9 +473,17 @@ def main():
     parser.add_argument("-D", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("-l", "--list", action="store_true", help="print a listing")
     opts = parser.parse_args()
-    defines = {k: int(v, 0) for k, v in (d.split("=", 1) for d in opts.D)}
     try:
-        prog = assemble(open(opts.source, encoding="utf-8").read(), defines)
+        defines = {k: int(v, 0) for k, v in (d.split("=", 1) for d in opts.D)}
+    except ValueError:
+        sys.exit(f"-D {' '.join(opts.D)}: expected NAME=NUMBER")
+    try:
+        with open(opts.source, encoding="utf-8") as f:
+            source = f.read()
+    except OSError as err:
+        sys.exit(f"{opts.source}: can't read it: {err.strerror}")
+    try:
+        prog = assemble(source, defines)
     except AsmError as err:
         sys.exit(f"{opts.source}: {err}")
     if opts.list:

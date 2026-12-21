@@ -87,20 +87,48 @@ def main(argv=None):
     parser.add_argument("--vcd", help="write the pins as a VCD waveform")
     parser.add_argument("--quiet", action="store_true", help="don't list pin changes")
     opts = parser.parse_args(argv)
+    def parsed(option, text, read, form):
+        """read(text), or exit with what the option should look like."""
+        try:
+            return read(text)
+        except ValueError:
+            sys.exit(f"{option} {text}: expected {form}")
+
+    def word(text):
+        value = int(text, 0)
+        if not 0 <= value <= 0xFFFF:
+            raise ValueError
+        return value
+
+    def stimulus(text):
+        line, rest = text.split("=", 1)
+        bits, period = rest.split("@", 1)
+        if not bits or set(bits) - {"0", "1"} or int(period, 0) < 1 or not 0 <= int(line) < 12:
+            raise ValueError
+        return int(line), [int(b) for b in bits], int(period, 0)
+
+    def pair(text, n):
+        values = tuple(int(x) for x in text.split(":"))
+        if len(values) != n:
+            raise ValueError
+        return values
+
+    push = [parsed("--push", w, word, "a 16-bit word, such as 0x55 or 85") for w in opts.push]
+    stimuli = [parsed("--in", s, stimulus, "LINE=BITS@PERIOD, such as 0=1011@434: a line 0-11, bits of 0 and 1, "
+                      "and the cycles each bit lasts") for s in opts.stim]
+    wires = [parsed("--wire", w, lambda x: pair(x, 2), "A:B, two line numbers") for w in opts.wire]
+    routes = [parsed("--route", r, lambda x: pair(x, 3), "CTX:PULL:PUSH, three numbers") for r in opts.route]
+    defines = dict(parsed("-D", d, lambda x: (x.split("=")[0], int(x.split("=", 1)[1] if "=" in x else "?", 0)),
+                          "NAME=NUMBER")
+                   for d in opts.D)
     try:
-        stimuli = []
-        for item in opts.stim:
-            line, rest = item.split("=", 1)
-            bits, period = rest.split("@", 1)
-            stimuli.append((int(line), [int(b) for b in bits], int(period)))
-        prog, model, trace, popped = run(
-            open(opts.source, encoding="utf-8").read(), opts.cycles,
-            push=[int(w, 0) for w in opts.push],
-            wires=[tuple(int(x) for x in w.split(":")) for w in opts.wire],
-            stimuli=stimuli,
-            defines={k: int(v, 0) for k, v in (d.split("=", 1) for d in opts.D)},
-            contexts=opts.contexts,
-            routes=[tuple(int(x) for x in r.split(":")) for r in opts.route])
+        with open(opts.source, encoding="utf-8") as f:
+            source = f.read()
+    except OSError as err:
+        sys.exit(f"{opts.source}: can't read it: {err.strerror}")
+    try:
+        prog, model, trace, popped = run(source, opts.cycles, push=push, wires=wires, stimuli=stimuli,
+                                          defines=defines, contexts=opts.contexts, routes=routes)
     except AsmError as err:
         sys.exit(f"{opts.source}: {err}")
     for warning in prog.warnings:

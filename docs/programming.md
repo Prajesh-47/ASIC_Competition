@@ -26,8 +26,9 @@ sends `START`. Example programs are in `model/firmware/`.
   timeout), flags `Z`, `F`, `M`, a one-level link register for `CALL`, a period timer, a tick source, a side-set line,
   a bit order (`MSB`), a lane width, a line coder and a CRC polynomial.
 - **Program memory:** 512 words, shared by all contexts.
-- **Lines:** `L0`-`L7` are bidirectional (`uio`), in pairs `Lx` and `Lx^4`. `L8`-`L11` are `AUX_IN0-3` (read only).
-  `AUX_OUT0-3` are outputs. Each line `L0`-`L7` has a source set by `MODE`: `eng` (the engine drives it), `pass` /
+- **Lines:** `L0`-`L7` are bidirectional (`uio`), in pairs `Lx` and `Lx^4`. `L8`-`L11` are two pins each: reading them
+  (`IN`, `PROBE`, `WAIT`) gives `AUX_IN0-3`, and driving them (`SET`, `OUT`) sets `AUX_OUT0-3`, push-pull outputs.
+  `OUT`/`IN` on 12-15 shift without touching a pin, so `out 15` drops a bit. Each line `L0`-`L7` has a source set by `MODE`: `eng` (the engine drives it), `pass` /
   `inv` (copy or invert the partner line), `f0` / `f1` (force), `hiz`, or `odb` (open-drain bridge with the partner).
 - **Pin timing:** an output changes at the end of the instruction's first cycle. Inputs pass a 2-flop
   synchronizer, so `IN`, `WAIT` and `PROBE` see a pin 2 cycles late. Pass-through is 3 cycles (2 on a `FAST` line).
