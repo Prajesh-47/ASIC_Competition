@@ -10,7 +10,7 @@ import cocotb
 
 from test import (capture, capture_lib, capture_pointer, fifo_read, fifo_write, firmware, load_program,
                   read_capture, reset, start, status, stop, write_reg)
-from test_protocols import level
+from test_protocols import can_crc, can_dlc_frame, can_wire, level
 from test_contexts import clear_contexts, set_contexts, uart_decode, uart_wave
 
 HDR = 0xAA
@@ -189,3 +189,163 @@ async def test_spi_flash_read_captured_for_pulseview(dut):
     vcd = capture_lib.to_vcd(entries, 20, names=("SCK", "MOSI", "CS", "MISO"))
     for name in ("SCK", "MOSI", "CS", "MISO"):
         assert f" {name} $end" in vcd
+
+
+@cocotb.test()
+async def test_spi_mitm_forges_one_register_and_passes_the_rest(dut):
+    """spi_mitm.s: the controller reads register 3 and gets the forgery. Other registers, writes, and the bytes
+    after the forged one arrive unchanged, the target sees every command as it was sent, and it isn't disturbed."""
+    await reset(dut)
+    await load_program(dut, firmware("spi_mitm.s").words)
+    await start(dut)
+    half, regs = 25, {3: 0x19, 4: 0xC6, 5: 0x3A}
+    transfers = [[0x84, 0], [0x83, 0], [0x83, 0, 0, 0], [0x03, 0x77], [0x85, 0], [0x83, 0]]
+    sck, cs, mosi, samples, t = [], [], [], [], 100
+    for data in transfers:
+        cs.append((t, 0))
+        t += 2 * half
+        for byte in data:
+            for k in range(7, -1, -1):
+                mosi.append((t - half, byte >> k & 1))
+                sck += [(t, 1), (t + half, 0)]
+                samples.append(t)
+                t += 2 * half
+        cs.append((t + half, 1))
+        t += 4 * half
+    real = {"bits": [], "seen": [], "out": 1, "sck": 0, "cs": 1}
+    sent, got, wave = [], {}, {}
+
+    def at(edges, now, idle):
+        return next((v for when, v in reversed(edges) if when <= now), idle)
+
+    def bus(now, out, oe):
+        c, s, m = level(out, oe, 4, 0), level(out, oe, 5), level(out, oe, 6)
+        if s and not real["cs"]:
+            real["seen"].append(real["bits"])
+            real["bits"] = []
+        if not s and c and not real["sck"]:
+            real["bits"].append(m)
+        if not s and not c and real["sck"]:  # the target: the register's value, then the next ones
+            n = len(real["bits"])
+            if n >= 8:
+                reg = int("".join(map(str, real["bits"][:8])), 2) & 0x7F
+                value = regs.get(reg + (n // 8 - 1), 0xEE)
+                real["out"] = value >> (7 - n % 8) & 1
+                if n % 8 == 0:
+                    sent.append(value)
+        real["sck"], real["cs"] = c, s
+        if now in wave:
+            got[now] = level(out, oe, 3)
+        return 0x70 | real["out"] << 7 | 0x08 | at(mosi, now, 1) << 2 | at(cs, now, 1) << 1 | at(sck, now, 0)
+
+    wave.update({s: 1 for s in samples})
+    await capture(dut, t + 200, bus)
+    seen = [[int("".join(map(str, b[i:i + 8])), 2) for i in range(0, len(b), 8)] for b in real["seen"] if b]
+    assert seen == transfers, f"the target saw {seen}"
+    bits = [got[s] for s in samples]
+    read, i = [], 0
+    for data in transfers:
+        read.append([int("".join(map(str, bits[i + 8 * k:i + 8 * k + 8])), 2) for k in range(1, len(data))])
+        i += 8 * len(data)
+    assert read == [[0xC6], [0x55], [0x55, 0xC6, 0x3A], [0x19], [0x3A], [0x55]], f"the controller read {read}"
+    await stop(dut)
+
+
+def can_frames_on(log, bit):
+    """Frames off a bus, sampled mid-bit from each SOF: (id, data, problem). Written from ISO 11898-1 on its own."""
+    frames, t = [], 0
+    while True:
+        t = next((i for i in range(max(t, 1), len(log)) if log[i - 1] and not log[i]), None)
+        if t is None:
+            return frames
+        bits, run, last, raw, problem, need = [], 0, None, 0, None, 19
+        while len(bits) < need + 15:
+            value = log[t + raw * bit + bit // 2]
+            raw += 1
+            if run == 5:
+                if value == last:
+                    problem = "error flag"
+                    break
+                run, last = 1, value
+                continue
+            run, last = run + 1 if value == last else 1, value
+            bits.append(value)
+            if len(bits) == 19:
+                need = 19 + 8 * int("".join(map(str, bits[15:19])), 2)
+        if problem is None:
+            if run == 5:
+                raw += 1  # a stuff bit after the last CRC bit
+            tail = [log[t + (raw + k) * bit + bit // 2] for k in range(10)]
+            if tail != [1] * 10:
+                problem = f"delimiter and end of frame {tail}"
+            elif int("".join(map(str, bits[need:])), 2) != can_crc(bits[:need]):
+                problem = "CRC"
+        number = int("".join(map(str, bits[1:12])), 2) if len(bits) >= 12 else None
+        data = [int("".join(map(str, bits[k:k + 8])), 2) for k in range(19, need, 8)] if problem is None else []
+        frames.append((number, data, problem))
+        t += (raw + 10) * bit
+
+
+async def can_mitm(dut, wires, ppm=0, gap=12):
+    bit = 200
+    prog = firmware("can_mitm.s")
+    await stop(dut)
+    await load_program(dut, prog.words)
+    await set_contexts(dut, prog, 2, pull_sel=1 << 2, push_sel=1)
+    await write_reg(dut, 1, 0x01)
+    await start(dut)
+    edges, acks, t = [], [], 15.0 * bit
+    period = bit * (1 + ppm / 1e6)
+    for wire in wires:
+        for k, value in enumerate(wire):
+            edges.append((round(t), value))
+            if k == len(wire) - 2:
+                acks.append(round(t + period / 2))
+            t += period
+        edges.append((round(t), 1))
+        t += gap * period
+    st, log, acked = {"i": 0, "now": 1}, [], []
+
+    def bus(now, out, oe):
+        while st["i"] < len(edges) and edges[st["i"]][0] <= now:
+            st["now"] = edges[st["i"]][1]
+            st["i"] += 1
+        value = st["now"] & level(out, oe, 0)
+        if now in acks:
+            acked.append(value == 0)
+        log.append(level(out, oe, 4))
+        return 0xFE | value
+
+    await capture(dut, round(t) + 60 * bit, bus)
+    await write_reg(dut, 1, 0)
+    await clear_contexts(dut)
+    return acked, can_frames_on(log, bit)
+
+
+@cocotb.test()
+async def test_can_mitm_forges_one_id_with_a_valid_crc(dut):
+    """can_mitm.s: B gets every frame with a CRC and stuffing that hold, and only ID 0x123's first byte changes.
+    The frames run from no data to 8 bytes, with long runs of equal bits, and the sender's clock is off both ways."""
+    await reset(dut)
+    frames = [(0x123, [25, 1, 2]), (0x124, [25, 1, 2]), (0x123, []), (0x7FF, [0] * 8), (0x000, [0xFF] * 8),
+              (0x123, [0] * 8), (0x123, [0xFF, 0x00, 0x55])]
+    wanted = [(i, [0x55] + d[1:] if i == 0x123 and d else d, None) for i, d in frames]
+    for ppm in (0, 15800, -15800):
+        acked, got = await can_mitm(dut, [can_wire(can_dlc_frame(i, d)) for i, d in frames], ppm)
+        assert acked == [True] * len(frames), f"{ppm} ppm: ACKs to the node {acked}"
+        assert got == wanted, f"{ppm} ppm: the bus got {got}"
+
+
+@cocotb.test()
+async def test_can_mitm_does_not_repair_a_bad_frame(dut):
+    """A frame with a wrong CRC, or one that breaks off with six equal bits, must not come out valid. The good
+    frame after it must."""
+    await reset(dut)
+    good = can_dlc_frame(0x123, [25, 1, 2, 3])
+    bad_crc = can_wire(good, crc=can_crc(good) ^ 1)
+    for name, wire in (("wrong CRC", bad_crc), ("stuff error in the data", can_wire(good)[:40] + [0] * 7 + [1] * 12),
+                       ("stuff error in the ID", can_wire(good)[:6] + [0] * 7 + [1] * 12)):
+        acked, got = await can_mitm(dut, [wire, can_wire(good)], gap=40)
+        assert acked[1] and got[-1] == (0x123, [0x55, 1, 2, 3], None), f"{name}: the next frame came out as {got}"
+        assert not acked[0], f"{name}: ACKed"
+        assert all(problem for _, _, problem in got[:-1]), f"{name}: came out valid, {got}"

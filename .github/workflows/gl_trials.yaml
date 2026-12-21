@@ -2,36 +2,45 @@ name: gl_trials
 # Signoff: the adaptability-trial and stress suites on a gds run's post-route netlist, the way the gl_test job
 # runs the default suite (same PDK install and Icarus 13). They are too slow to run on every push, so this is
 # started by hand with the gds run to take the netlist from:
-#   gh workflow run gl_trials.yaml -f gds_run_id=<id>
+#   gh workflow run gl_trials.yaml -f gds_run_id=<id> [-f modules='test_trial test_demos']
 on:
   workflow_dispatch:
     inputs:
       gds_run_id:
         description: 'Run ID of a gds workflow run whose tt_submission artifact to test'
         required: true
+      modules:
+        description: 'Which suites, space-separated'
+        default: 'test_trial test_trial2 test_stress_pool test_stress_wild test_t3_1553 test_t3_spacewire test_t3_flexray test_t3_adb test_t3_ltc test_demos'
 
 permissions:
   actions: read
   contents: read
 
 jobs:
+  # One job per test, so no job meets GitHub's 6-hour limit, which whole suites did
+  list:
+    runs-on: ubuntu-24.04
+    outputs:
+      tests: ${{ steps.list.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: list
+        run: |
+          tests=$(for m in ${{ inputs.modules }}; do
+                    grep -A1 '^@cocotb.test' test/$m.py | sed -n "s/^async def \(test_[a-z0-9_]*\).*/$m \1/p"
+                  done | jq -R -s -c 'split("\n") | map(select(length > 0) | split(" ") | {module: .[0], test: .[1]})')
+          echo "$tests" | jq length
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
   gl_trials:
+    needs: list
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        module:
-          - test_trial
-          - test_trial2
-          - test_stress_pool
-          - test_stress_wild
-          - test_t3_1553
-          - test_t3_spacewire
-          - test_t3_flexray
-          - test_t3_adb
-          - test_t3_ltc
-          - test_demos
+        include: ${{ fromJson(needs.list.outputs.tests) }}
     steps:
       - name: checkout repo
         uses: actions/checkout@v6
@@ -73,17 +82,17 @@ jobs:
           sudo apt-get update -y
           sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
 
-      - name: Run ${{ matrix.module }} at gate level
+      - name: Run ${{ matrix.test }} at gate level
         run: |
           cp tt_submission/*.v test/gate_level_netlist.v
           cd test
           make clean
-          GATES=yes make COCOTB_TEST_MODULES=${{ matrix.module }}
+          GATES=yes make COCOTB_TEST_MODULES=${{ matrix.module }} COCOTB_TEST_FILTER='^${{ matrix.module }}.${{ matrix.test }}$'
           python -m cocotb_tools.check_results results.xml
 
       - name: Upload results
         if: success() || failure()
         uses: actions/upload-artifact@v7
         with:
-          name: gl-${{ matrix.module }}
+          name: gl-${{ matrix.module }}-${{ matrix.test }}
           path: test/results.xml
